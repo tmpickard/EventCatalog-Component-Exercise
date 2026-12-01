@@ -38,6 +38,33 @@ function sendEventAccessDenied(response: Response): void {
   });
 }
 
+function sendPersistenceFailure(response: Response, failure: 'unavailable' | 'failure'): void {
+  if (failure === 'unavailable') {
+    response.status(503).json({
+      error: {
+        code: 'SERVICE_UNAVAILABLE',
+        message: 'The event service is temporarily unavailable.',
+      },
+    });
+    return;
+  }
+  response.status(500).json({
+    error: {
+      code: 'INTERNAL_SERVER_ERROR',
+      message: 'An unexpected server error occurred.',
+    },
+  });
+}
+
+function sendEventNotFound(response: Response): void {
+  response.status(404).json({
+    error: {
+      code: 'EVENT_NOT_FOUND',
+      message: 'The requested event could not be found.',
+    },
+  });
+}
+
 export function createEventRoutes(
   eventService: EventService,
   sessionService: SessionService,
@@ -47,7 +74,7 @@ export function createEventRoutes(
   const requireAuthentication = createAuthenticationMiddleware(sessionService);
   const requireTrustedOrigin = createTrustedOriginMiddleware(trustedOrigin);
 
-  eventRoutes.get('/', (request, response) => {
+  eventRoutes.get('/', async (request, response) => {
     const { format, organizerId } = request.query;
 
     if (format !== undefined && !isEventFormat(format)) {
@@ -70,10 +97,15 @@ export function createEventRoutes(
       return;
     }
 
-    response.json({ data: eventService.getEvents(format, organizerId) });
+    const result = await eventService.getEvents(format, organizerId);
+    if (result.status !== 'ok') {
+      sendPersistenceFailure(response, result.status);
+      return;
+    }
+    response.json({ data: result.value });
   });
 
-  eventRoutes.post('/', requireAuthentication, requireTrustedOrigin, (request, response) => {
+  eventRoutes.post('/', requireAuthentication, requireTrustedOrigin, async (request, response) => {
     const organizerId = request.authenticatedUserId;
     if (organizerId === undefined) {
       response.status(401).json({
@@ -91,15 +123,28 @@ export function createEventRoutes(
       return;
     }
 
-    const event = eventService.createEvent(input, organizerId);
-    response.location(`/api/events/${event.id}`).status(201).json({ data: event });
+    const result = await eventService.createEvent(input, organizerId);
+    if (result.status === 'organizer-not-found') {
+      response.status(400).json({
+        error: {
+          code: 'ORGANIZER_NOT_FOUND',
+          message: 'The authenticated organizer is not available for event creation.',
+        },
+      });
+      return;
+    }
+    if (result.status !== 'created') {
+      sendPersistenceFailure(response, result.status);
+      return;
+    }
+    response.location(`/api/events/${result.event.id}`).status(201).json({ data: result.event });
   });
 
   eventRoutes.patch(
     '/:eventId',
     requireAuthentication,
     requireTrustedOrigin,
-    (request, response) => {
+    async (request, response) => {
       const organizerId = request.authenticatedUserId;
       if (organizerId === undefined) {
         response.status(401).json({
@@ -117,17 +162,16 @@ export function createEventRoutes(
         return;
       }
 
-      const access = eventService.checkEventOwnership(id, organizerId);
-      if (access === 'not-found') {
-        response.status(404).json({
-          error: {
-            code: 'EVENT_NOT_FOUND',
-            message: 'The requested event could not be found.',
-          },
-        });
+      const current = await eventService.getEventById(id);
+      if (current.status !== 'ok') {
+        sendPersistenceFailure(response, current.status);
         return;
       }
-      if (access === 'forbidden') {
+      if (current.value === undefined) {
+        sendEventNotFound(response);
+        return;
+      }
+      if (current.value.organizerId !== organizerId) {
         sendEventAccessDenied(response);
         return;
       }
@@ -138,22 +182,15 @@ export function createEventRoutes(
         return;
       }
 
-      const result = eventService.updateEvent(id, organizerId, changes);
+      const result = await eventService.updateEvent(id, organizerId, changes);
       if (result.status === 'not-found') {
-        response.status(404).json({
-          error: {
-            code: 'EVENT_NOT_FOUND',
-            message: 'The requested event could not be found.',
-          },
-        });
+        sendEventNotFound(response);
         return;
       }
-
       if (result.status === 'forbidden') {
         sendEventAccessDenied(response);
         return;
       }
-
       if (result.status === 'capacity-conflict') {
         response.status(409).json({
           error: {
@@ -161,6 +198,10 @@ export function createEventRoutes(
             message: 'Event capacity cannot be lower than the current registration count.',
           },
         });
+        return;
+      }
+      if (result.status !== 'updated') {
+        sendPersistenceFailure(response, result.status);
         return;
       }
 
@@ -172,7 +213,7 @@ export function createEventRoutes(
     '/:eventId',
     requireAuthentication,
     requireTrustedOrigin,
-    (request, response) => {
+    async (request, response) => {
       const organizerId = request.authenticatedUserId;
       if (organizerId === undefined) {
         response.status(401).json({
@@ -190,18 +231,26 @@ export function createEventRoutes(
         return;
       }
 
-      const result = eventService.deleteEvent(id, organizerId);
+      const result = await eventService.deleteEvent(id, organizerId);
       if (result === 'not-found') {
-        response.status(404).json({
-          error: {
-            code: 'EVENT_NOT_FOUND',
-            message: 'The requested event could not be found.',
-          },
-        });
+        sendEventNotFound(response);
         return;
       }
       if (result === 'forbidden') {
         sendEventAccessDenied(response);
+        return;
+      }
+      if (result === 'has-registrations') {
+        response.status(409).json({
+          error: {
+            code: 'EVENT_HAS_REGISTRATIONS',
+            message: 'Events with registrations cannot be deleted.',
+          },
+        });
+        return;
+      }
+      if (result === 'unavailable' || result === 'failure') {
+        sendPersistenceFailure(response, result);
         return;
       }
 
@@ -209,25 +258,24 @@ export function createEventRoutes(
     },
   );
 
-  eventRoutes.get('/:eventId', (request, response) => {
+  eventRoutes.get('/:eventId', async (request, response) => {
     const id = parseEventId(request.params.eventId);
     if (id === undefined) {
       sendInvalidEventId(response);
       return;
     }
 
-    const event = eventService.getEventById(id);
-    if (event === undefined) {
-      response.status(404).json({
-        error: {
-          code: 'EVENT_NOT_FOUND',
-          message: 'The requested event could not be found.',
-        },
-      });
+    const result = await eventService.getEventById(id);
+    if (result.status !== 'ok') {
+      sendPersistenceFailure(response, result.status);
+      return;
+    }
+    if (result.value === undefined) {
+      sendEventNotFound(response);
       return;
     }
 
-    response.json({ data: event });
+    response.json({ data: result.value });
   });
 
   return eventRoutes;

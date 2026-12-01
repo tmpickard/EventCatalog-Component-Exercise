@@ -21,8 +21,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function isValidName(value: unknown): value is string {
-  return typeof value === 'string' && value.trim().length > 0;
+function isValidName(value: unknown, maximumLength: number): value is string {
+  const length = typeof value === 'string' ? value.trim().length : 0;
+  return typeof value === 'string' && length > 0 && length <= maximumLength;
 }
 
 function isValidState(value: unknown): value is string {
@@ -48,14 +49,20 @@ function isValidDate(value: unknown): value is string {
 }
 
 function isValidCapacity(value: unknown): value is number {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+  return (
+    typeof value === 'number' &&
+    Number.isSafeInteger(value) &&
+    value > 0 &&
+    value <= 2_147_483_647
+  );
 }
 
 function isValidField(field: string, value: unknown): boolean {
   switch (field) {
     case 'name':
+      return isValidName(value, 150);
     case 'city':
-      return isValidName(value);
+      return isValidName(value, 100);
     case 'state':
       return isValidState(value);
     case 'date':
@@ -93,7 +100,13 @@ export function validateNewEvent(value: unknown): NewEvent | undefined {
 }
 
 export function isValidOrganizerId(value: unknown): value is string {
-  return typeof value === 'string' && /^user_[A-Za-z0-9_-]{1,128}$/.test(value);
+  return (
+    typeof value === 'string' &&
+    (/^user_[A-Za-z0-9_-]{1,128}$/.test(value) ||
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+        value,
+      ))
+  );
 }
 
 export function validateEventChanges(value: unknown): EventChanges | undefined {
