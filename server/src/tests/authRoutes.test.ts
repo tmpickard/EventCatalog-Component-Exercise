@@ -72,7 +72,7 @@ describe('POST /api/auth/register', () => {
       ...expectedPublicUser,
       id: response.body.data.id,
     });
-    assert.match(response.body.data.id, /^user_[0-9a-f-]{36}$/);
+    assert.match(response.body.data.id, /^[0-9a-f-]{36}$/);
     assert.equal('passwordHash' in response.body.data, false);
     assert.equal(response.headers['set-cookie'], undefined);
   });

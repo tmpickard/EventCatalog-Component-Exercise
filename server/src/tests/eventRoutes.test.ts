@@ -135,7 +135,10 @@ describe('event creation authentication', () => {
     for (const body of [
       { ...validNewEvent, name: ' ' },
       { ...validNewEvent, capacity: 0 },
+      { ...validNewEvent, capacity: 2_147_483_648 },
       { ...validNewEvent, date: '2026-02-30' },
+      { ...validNewEvent, name: 'n'.repeat(151) },
+      { ...validNewEvent, city: 'c'.repeat(101) },
       { ...validNewEvent, id: 12 },
       { ...validNewEvent, format: 'Other' },
     ]) {

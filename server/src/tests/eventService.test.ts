@@ -18,7 +18,7 @@ const seed: Event[] = [
 ];
 
 describe('event service', () => {
-  it('can be tested independently and allocates stable unique identifiers', () => {
+  it('can be tested independently and allocates stable unique identifiers', async () => {
     const service = createEventService(seed);
     const input = {
       name: 'New Event',
@@ -29,60 +29,80 @@ describe('event service', () => {
       format: 'League' as const,
     };
 
-    assert.equal(service.createEvent(input, 'user_bob').id, 18);
-    assert.equal(service.createEvent(input, 'user_bob').id, 19);
-    assert.equal(service.getEventById(18)?.organizerId, 'user_bob');
-    assert.equal(service.getEventById(17)?.name, 'Seattle Trainer League');
+    const first = await service.createEvent(input, 'user_bob');
+    const second = await service.createEvent(input, 'user_bob');
+    assert.equal(first.status, 'created');
+    assert.equal(second.status, 'created');
+    if (first.status !== 'created' || second.status !== 'created') return;
+    assert.equal(first.event.id, 18);
+    assert.equal(second.event.id, 19);
+    assert.equal((await service.getEventById(18)).status, 'ok');
+    const retrieved = await service.getEventById(18);
+    assert.equal(retrieved.status === 'ok' ? retrieved.value?.organizerId : undefined, 'user_bob');
+    const original = await service.getEventById(17);
+    assert.equal(original.status === 'ok' ? original.value?.name : undefined, 'Seattle Trainer League');
   });
 
-  it('reports state-dependent capacity conflicts without mutating the event', () => {
+  it('reports state-dependent capacity conflicts without mutating the event', async () => {
     const service = createEventService(seed);
 
-    assert.deepEqual(service.updateEvent(17, 'user_alice', { capacity: 19 }), {
+    assert.deepEqual(await service.updateEvent(17, 'user_alice', { capacity: 19 }), {
       status: 'capacity-conflict',
     });
-    assert.equal(service.getEventById(17)?.capacity, 32);
-    assert.equal(service.updateEvent(17, 'user_alice', { capacity: 20 }).status, 'updated');
+    const unchanged = await service.getEventById(17);
+    assert.equal(unchanged.status === 'ok' ? unchanged.value?.capacity : undefined, 32);
+    assert.equal((await service.updateEvent(17, 'user_alice', { capacity: 20 })).status, 'updated');
   });
 
-  it('enforces ownership directly in the service and leaves rejected events unchanged', () => {
+  it('enforces ownership and leaves rejected events unchanged', async () => {
     const service = createEventService(seed);
 
-    assert.deepEqual(service.updateEvent(17, 'user_bob', { name: 'Unauthorized' }), {
+    assert.deepEqual(await service.updateEvent(17, 'user_bob', { name: 'Unauthorized' }), {
       status: 'forbidden',
     });
-    assert.equal(service.getEventById(17)?.name, 'Seattle Trainer League');
+    const unchanged = await service.getEventById(17);
+    assert.equal(
+      unchanged.status === 'ok' ? unchanged.value?.name : undefined,
+      'Seattle Trainer League',
+    );
   });
 
-  it('never applies organizerId from a direct service update', () => {
+  it('never applies organizerId from a direct service update', async () => {
     const service = createEventService(seed);
     const changes = Object.assign({ name: 'Updated by owner' }, { organizerId: 'user_bob' });
 
-    const result = service.updateEvent(17, 'user_alice', changes);
+    const result = await service.updateEvent(17, 'user_alice', changes);
     assert.equal(result.status, 'updated');
-    assert.equal(service.getEventById(17)?.name, 'Updated by owner');
-    assert.equal(service.getEventById(17)?.organizerId, 'user_alice');
+    const updated = await service.getEventById(17);
+    assert.equal(updated.status === 'ok' ? updated.value?.name : undefined, 'Updated by owner');
+    assert.equal(updated.status === 'ok' ? updated.value?.organizerId : undefined, 'user_alice');
   });
 
-  it('filters events by organizer', () => {
+  it('filters events by organizer', async () => {
     const service = createEventService([
       seed[0]!,
       { ...seed[0]!, id: 18, organizerId: 'user_bob' },
     ]);
 
-    assert.deepEqual(service.getEvents(undefined, 'user_alice').map((event) => event.id), [17]);
+    const result = await service.getEvents(undefined, 'user_alice');
+    assert.equal(result.status, 'ok');
+    assert.deepEqual(result.status === 'ok' ? result.value.map((event) => event.id) : [], [17]);
   });
 
-  it('deletes an event without changing the IDs of remaining events', () => {
+  it('deletes an event without changing the IDs of remaining events', async () => {
     const service = createEventService([
       ...seed,
       { ...seed[0]!, id: 18, name: 'Second Event', organizerId: 'user_bob' },
     ]);
 
-    assert.equal(service.deleteEvent(17, 'user_alice'), 'allowed');
-    assert.equal(service.getEventById(17), undefined);
-    assert.equal(service.getEventById(18)?.id, 18);
-    assert.equal(service.deleteEvent(18, 'user_alice'), 'forbidden');
-    assert.equal(service.getEventById(18)?.id, 18);
+    assert.equal(await service.deleteEvent(17, 'user_alice'), 'deleted');
+    assert.equal((await service.getEventById(17)).status, 'ok');
+    const missing = await service.getEventById(17);
+    assert.equal(missing.status === 'ok' ? missing.value : undefined, undefined);
+    const remaining = await service.getEventById(18);
+    assert.equal(remaining.status === 'ok' ? remaining.value?.id : undefined, 18);
+    assert.equal(await service.deleteEvent(18, 'user_alice'), 'forbidden');
+    const stillThere = await service.getEventById(18);
+    assert.equal(stillThere.status === 'ok' ? stillThere.value?.id : undefined, 18);
   });
 });

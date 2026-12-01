@@ -1,8 +1,8 @@
 # Database design
 
-The database is an independent development resource. The Express application
-continues to use its in-memory services; this schema does not connect to or
-change the Node.js application.
+The schema backs the Express event API when `EVENT_STORAGE=postgres` and
+`DATABASE_URL` are configured. The backend's default runtime remains in-memory,
+and authentication persistence is intentionally not migrated yet.
 
 ## Relationships
 
@@ -19,26 +19,21 @@ user to register for a particular event only once.
 ## Identifiers and TypeScript
 
 - User IDs are UUIDs, suitable for stable identifiers that can be generated
-  independently of a database. The current backend creates string IDs such as
-  `user_<uuid>`; database-backed code will transition to UUID strings
-  (for example, `11111111-1111-4111-8111-111111111111`) and update its
-  authentication/session lookups and API contracts. The current Node.js code
-  is intentionally unchanged.
-- Event IDs use PostgreSQL `BIGINT GENERATED ALWAYS AS IDENTITY`. PostgreSQL
-  `BIGINT` spans a wider range than JavaScript's exactly representable integer
-  range, so it must not be assumed to map safely to the current TypeScript
-  `Event.id: number`. Before API integration, choose an explicit contract:
-  constrain IDs to JavaScript's safe-integer range, or expose them as decimal
-  strings (and update frontend/backend types). A PostgreSQL driver may return
-  `BIGINT` values as strings for this reason. Consumers should use the ID
-  returned by the insert and never calculate a next ID themselves.
+  independently of a database. The backend session identity is a UUID string.
+  PostgreSQL event creation requires that exact identity to already exist in
+  `users`; in-memory registration does not automatically persist a PostgreSQL
+  user row.
+- Event IDs use PostgreSQL `BIGINT GENERATED ALWAYS AS IDENTITY`. The
+  PostgreSQL repository returns database-generated IDs only when they fit
+  JavaScript's safe-integer range; larger IDs are treated as persistence
+  failures. Consumers use the ID returned by the insert and never calculate a
+  next ID themselves.
 - The database `event_date` maps to the current model's ISO calendar-date
   string `date`. PostgreSQL `DATE` is a calendar date, not an instant; it
   should map to an ISO `YYYY-MM-DD` string rather than being shifted by a
   timezone conversion. The database `organizer_id` maps to the backend
-  model's `organizerId` after its identifier transitions from the `user_...`
-  format to a UUID string. `created_at` and `updated_at` are persistence
-  metadata not currently represented by the event TypeScript type.
+  model's `organizerId` UUID string. `created_at` and `updated_at` are
+  persistence metadata not currently represented by the event TypeScript type.
 - PostgreSQL aggregate results over integer columns are `BIGINT`; the query
   layer should preserve them as decimal strings or validate and convert them
   to safe JavaScript numbers. The queries below explicitly return summary
@@ -74,8 +69,8 @@ user to register for a particular event only once.
   than capacity. These `CHECK` constraints apply on both inserts and updates.
 - Format is limited to `League`, `Tournament`, or `Casual`.
 - `registered` defaults to zero. Creation and update timestamps default to the
-  current timestamp. Automatic changes to `updated_at` on later updates are
-  intentionally not implemented yet.
+  current timestamp. The PostgreSQL event repository advances `updated_at`
+  when an update changes a field; a valid no-op update leaves it unchanged.
 
 ### `event_registrations`
 
@@ -94,6 +89,16 @@ user to register for a particular event only once.
   counter. Registration changes must still go through normal database
   constraints; manually changing `events.registered` is not a supported
   operation.
+
+Event deletion is transactional and uses `ON DELETE RESTRICT`: the repository
+locks the event, checks registration rows, and returns a conflict rather than
+removing participant records. The row lock also serializes deletion with
+registration transactions.
+
+Event updates similarly lock the event row before checking ownership and the
+current registration count. Registration triggers take the same row lock, so
+capacity changes are evaluated against the current count and cannot commit a
+state with `registered > capacity`.
 
 ## Registration transaction and concurrency
 

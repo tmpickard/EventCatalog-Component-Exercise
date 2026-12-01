@@ -15,7 +15,7 @@ describe('user service', () => {
 
     assert.equal(user.email, 'user@example.com');
     assert.equal(user.displayName, 'Organizer');
-    assert.match(user.id, /^user_[0-9a-f-]{36}$/);
+    assert.match(user.id, /^[0-9a-f-]{36}$/);
     assert.equal(user.createdAt, '2026-11-03T16:00:00.000Z');
     assert.equal(service.getById(user.id)?.id, user.id);
   });

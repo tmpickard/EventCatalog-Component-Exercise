@@ -39,7 +39,7 @@ export function createUserService(now: () => Date = () => new Date()): UserServi
       }
 
       const user: UserRecord = {
-        id: `user_${randomUUID()}`,
+        id: randomUUID(),
         email,
         displayName: input.displayName.trim(),
         passwordHash,
