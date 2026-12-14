@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent, FormEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
 import type { CreateEventInput, Event } from '../types/event';
 import {
   emptyForm,
@@ -17,7 +16,10 @@ import {
 
 interface EventFormProps {
   mode: EventFormMode;
-  onSubmit: (event: CreateEventInput) => void;
+  onSubmit: (event: CreateEventInput) => Promise<void>;
+  isSubmitting?: boolean;
+  submitError?: string;
+  onCancel: () => void;
 }
 
 function buildFormState(event: Event): EventFormValues {
@@ -35,8 +37,13 @@ const fieldsInFormOrder: EventFormField[] = [
   'capacity',
 ];
 
-export default function EventForm({ mode, onSubmit }: EventFormProps) {
-  const navigate = useNavigate();
+export default function EventForm({
+  mode,
+  onSubmit,
+  isSubmitting = false,
+  submitError,
+  onCancel,
+}: EventFormProps) {
   const editingEvent = mode.type === 'edit' ? mode.event : undefined;
   const [formData, setFormData] = useState<EventFormValues>(() =>
     editingEvent ? buildFormState(editingEvent) : emptyForm,
@@ -70,6 +77,13 @@ export default function EventForm({ mode, onSubmit }: EventFormProps) {
     );
   };
 
+  const originalValues = editingEvent ? toCreateEventInput(buildFormState(editingEvent)) : null;
+  const currentInput = toCreateEventInput(formData);
+  const hasChanges = originalValues === null ||
+    (Object.keys(currentInput) as Array<keyof CreateEventInput>).some(
+      (field) => currentInput[field] !== originalValues[field],
+    );
+
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
@@ -86,13 +100,7 @@ export default function EventForm({ mode, onSubmit }: EventFormProps) {
     const eventInput = toCreateEventInput(formData);
 
     setErrors({});
-    onSubmit(eventInput);
-
-    if (mode.type === 'create') {
-      setFormData(emptyForm);
-    }
-
-    navigate('/events');
+    void onSubmit(eventInput);
   };
 
   const isEditing = mode.type === 'edit';
@@ -102,6 +110,13 @@ export default function EventForm({ mode, onSubmit }: EventFormProps) {
       <h1 tabIndex={-1}>{isEditing ? 'Edit Event' : 'Create a New Event'}</h1>
 
       <form onSubmit={handleSubmit} className="event-form" noValidate>
+        {editingEvent && (
+          <p>
+            {editingEvent.registered} registrations; {Number(formData.capacity) - editingEvent.registered} proposed available spots.
+          </p>
+        )}
+        {submitError && <p role="alert">{submitError}</p>}
+        {isSubmitting && <p role="status">Submitting event...</p>}
         <div className="form-field">
           <label htmlFor="event-name">Event name</label>
           <input
@@ -232,13 +247,13 @@ export default function EventForm({ mode, onSubmit }: EventFormProps) {
         </div>
 
         <div className="form-actions">
-          <button type="submit">
-            {isEditing ? 'Save Changes' : 'Create Event'}
+          <button type="submit" disabled={isSubmitting || !hasChanges}>
+            {isSubmitting ? 'Submitting...' : isEditing ? 'Save Changes' : 'Create Event'}
           </button>
           <button
             type="button"
             className="secondary-button"
-            onClick={() => navigate('/events')}
+            onClick={onCancel}
           >
             Cancel
           </button>

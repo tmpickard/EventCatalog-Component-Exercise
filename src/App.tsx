@@ -19,6 +19,8 @@ import LoginForm from './components/LoginForm';
 import RegistrationForm from './components/RegistrationForm';
 import ProtectedRoute from './components/ProtectedRoute';
 import OrganizerDashboard from './pages/OrganizerDashboard';
+import CreateEventPage from './pages/CreateEventPage';
+import EditEventPage from './pages/EditEventPage';
 
 function getReturnFocusEventId(state: unknown): number | null {
   if (
@@ -259,6 +261,22 @@ function AppRoutes() {
             element={
               <ProtectedRoute>
                 <OrganizerDashboard />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/organizer/events/new"
+            element={
+              <ProtectedRoute>
+                <CreateEventPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/organizer/events/:eventId/edit"
+            element={
+              <ProtectedRoute>
+                <EditEventPage />
               </ProtectedRoute>
             }
           />

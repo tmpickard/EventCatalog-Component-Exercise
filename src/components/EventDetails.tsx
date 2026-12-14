@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { getConfirmedEventFromState } from '../api/eventApi';
 import useEvent from '../hooks/useEvent';
 import { getErrorMessage } from '../hooks/useEvents';
 
@@ -16,14 +17,25 @@ function EventDetails() {
   const { eventId: eventIdParameter } = useParams();
   const eventId = parseEventId(eventIdParameter);
   const request = useEvent(eventId);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const confirmedEvent = getConfirmedEventFromState(location.state);
+  const hasConfirmedEvent = confirmedEvent !== null && confirmedEvent.id === eventId;
+  useEffect(() => {
+    if (hasConfirmedEvent && request.status === 'success' && !request.refreshing) {
+      navigate(location.pathname, { replace: true, state: null });
+    }
+  }, [hasConfirmedEvent, location.pathname, navigate, request]);
   const pageTitle =
     request.status === 'success'
       ? `${request.event.name} | Trainer Events`
       : request.status === 'error' && request.error.kind === 'not_found'
         ? 'Event Not Found | Trainer Events'
-        : request.status === 'invalid'
-          ? 'Invalid Event | Trainer Events'
-          : 'Event Details | Trainer Events';
+        : hasConfirmedEvent && confirmedEvent !== null
+          ? `${confirmedEvent.name} | Trainer Events`
+          : request.status === 'invalid'
+            ? 'Invalid Event | Trainer Events'
+            : 'Event Details | Trainer Events';
 
   useEffect(() => {
     document.title = pageTitle;
@@ -41,7 +53,7 @@ function EventDetails() {
     );
   }
 
-  if (request.status === 'loading') {
+  if (request.status === 'loading' && !hasConfirmedEvent) {
     return (
       <section className="request-state" aria-busy="true">
         <Link to="/events" className="button-link">
@@ -76,7 +88,8 @@ function EventDetails() {
     );
   }
 
-  const { event } = request;
+  const event = request.status === 'success' ? request.event : confirmedEvent;
+  if (event === null) return null;
 
   return (
     <section className="event-details">

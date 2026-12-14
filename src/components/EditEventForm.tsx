@@ -27,12 +27,13 @@ export default function EditEventForm({ events, onUpdateEvent }: EditEventFormPr
     <EventForm
       key={eventToEdit.id}
       mode={{ type: 'edit', event: eventToEdit }}
-      onSubmit={(eventInput) =>
+      onSubmit={async (eventInput) =>
         onUpdateEvent({
           ...eventToEdit,
           ...eventInput,
         })
       }
+      onCancel={() => navigate('/events')}
     />
   );
 }

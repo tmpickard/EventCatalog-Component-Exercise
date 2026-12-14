@@ -104,7 +104,8 @@ npm test
 | `GET /api/events` | `200` — `{ "data": [Event, ...] }` | `400` for an unsupported `format`; `503`/`500` for persistence failures |
 | `GET /api/events?format=League\|Tournament\|Casual` | `200` — `{ "data": [Event, ...] }` containing matching events | `400` for an unsupported `format`; `503`/`500` for persistence failures |
 | `GET /api/events/:eventId` | `200` — `{ "data": Event }` | `400` for an invalid ID; `404` when no event exists; `503`/`500` for persistence failures |
-| `POST /api/events` | `201` — `{ "data": Event }` and a `Location` header | `401` when unauthenticated; `400` for invalid data or a missing PostgreSQL organizer; `503`/`500` for persistence failures |
+| `GET /api/organizer/events` | `200` — `{ "data": [Event, ...] }` owned by the authenticated organizer | `401` unauthenticated; `503`/`500` for persistence failures |
+| `POST /api/events` | `201` — `{ "data": Event }` and a `Location` header; accepts `Idempotency-Key` | `401` when unauthenticated; `400` for invalid data or a missing PostgreSQL organizer; `409` if the key is reused with different input; `503`/`500` for persistence failures |
 | `PATCH /api/events/:eventId` | `200` — `{ "data": Event }` containing the complete updated event | `400` for invalid data or ID; `401` unauthenticated; `403` for a non-owner; `404` when missing; `409` if capacity would be below registrations; `503`/`500` for persistence failures |
 | `DELETE /api/events/:eventId` | `204` — no response body | `400` for an invalid ID; `401` unauthenticated; `403` for a non-owner; `404` when missing; `409` when registrations exist |
 | `POST /api/auth/register` | `201` — `{ "data": PublicUser }` | `400` for invalid data; `409` when the normalized email is already registered |
@@ -115,6 +116,8 @@ npm test
 An event has numeric `id`, string `name`, `city`, `state`, and ISO calendar `date`, numeric `capacity` and `registered`, and `format` of `League`, `Tournament`, or `Casual`. API errors use `{ "error": { "code": "...", "message": "..." } }`. Invalid event IDs return `INVALID_EVENT_ID`; missing events return `EVENT_NOT_FOUND`. Unexpected server failures return `500` with `INTERNAL_SERVER_ERROR` and do not expose internal details.
 
 Event creation accepts `name`, `city`, `state`, `date`, `capacity`, and `format`; IDs are assigned by the server and registrations start at zero. Updates accept only those editable fields, preserve omitted values, and cannot change IDs or registrations. The in-memory backend uses the same event service for reads and mutations; backend tests create an isolated service for each HTTP test.
+
+Organizer dashboard reads use the session identity rather than a client-supplied organizer ID. PostgreSQL installations created before idempotent event creation must apply `database/migrations/0003_event_creation_idempotency.sql`; new databases include the table in `database/schema.sql`. Idempotency keys are scoped to an organizer and retained for 24 hours. Expired records are removed when the key is reused; operators can periodically delete all rows whose `expires_at` has passed. A retained idempotency response does not replace or alter the event row, which remains the source of truth for current details. See [docs/adr-event-mutations.md](./docs/adr-event-mutations.md) for the synchronization and retry decision.
 
 Authentication uses independent in-memory user and session services; registration does not log in the new user. User identifiers are UUIDs so they can be used as PostgreSQL organizer identifiers. Passwords are hashed with Argon2id at 19 MiB memory, two iterations, and parallelism one (the Argon2 library's default variant is Argon2id). These exercise parameters should be benchmarked for production. Sessions use a 24-hour server-enforced lifetime and an HTTP-only, SameSite=Strict cookie. In development the cookie is not Secure; production requires `TRUSTED_ORIGIN` to be an HTTPS origin and enables Secure cookies. Authenticated logout requests require an exact matching `Origin`. Authentication remains in memory and does not persist across server restarts or multiple server processes.
 
@@ -189,6 +192,15 @@ $psql = 'C:\Program Files\PostgreSQL\18\bin\psql.exe'
 & $psql -U trainer_events_owner -d trainer_events_dev -v ON_ERROR_STOP=1 -f database/transactions/register_for_event.sql
 & $psql -U trainer_events_owner -d trainer_events_dev -v ON_ERROR_STOP=1 -f database/seed.sql
 & $psql -U trainer_events_owner -d trainer_events_dev -v ON_ERROR_STOP=1 -f database/tests/integrity.sql
+```
+
+Existing databases must apply `database/migrations/0003_event_creation_idempotency.sql`
+as `trainer_events_owner` before deploying this version, then grant the app
+role access to the new table:
+
+```powershell
+& $psql -U trainer_events_owner -d trainer_events_dev -v ON_ERROR_STOP=1 -f database/migrations/0003_event_creation_idempotency.sql
+& $psql -U trainer_events_owner -d trainer_events_dev -v ON_ERROR_STOP=1 -c "GRANT SELECT, INSERT, UPDATE, DELETE ON event_creation_idempotency TO trainer_events_app"
 ```
 
 The connection prompts for the role's password when needed. The integrity

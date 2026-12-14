@@ -15,7 +15,11 @@ export interface EventService {
     organizerId?: string,
   ): Promise<RepositoryReadResult<readonly Event[]>>;
   getEventById(id: number): Promise<RepositoryReadResult<Event | undefined>>;
-  createEvent(input: NewEvent, organizerId: string): Promise<CreateEventResult>;
+  createEvent(
+    input: NewEvent,
+    organizerId: string,
+    idempotencyKey?: string,
+  ): Promise<CreateEventResult>;
   updateEvent(id: number, organizerId: string, changes: EventChanges): Promise<UpdateEventResult>;
   deleteEvent(id: number, organizerId: string): Promise<DeleteEventResult>;
 }
@@ -41,8 +45,10 @@ export function createEventService(
       return repository.findById(id);
     },
 
-    createEvent(input, organizerId) {
-      return repository.create(input, organizerId);
+    createEvent(input, organizerId, idempotencyKey) {
+      return idempotencyKey === undefined
+        ? repository.create(input, organizerId)
+        : repository.createIdempotent(input, organizerId, idempotencyKey);
     },
 
     updateEvent(id, organizerId, changes) {

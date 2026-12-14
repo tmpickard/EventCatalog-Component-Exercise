@@ -123,7 +123,30 @@ export function createEventRoutes(
       return;
     }
 
-    const result = await eventService.createEvent(input, organizerId);
+    const idempotencyKey = request.get('Idempotency-Key');
+    if (
+      idempotencyKey !== undefined &&
+      !/^[A-Za-z0-9._:-]{1,128}$/.test(idempotencyKey)
+    ) {
+      response.status(400).json({
+        error: {
+          code: 'INVALID_IDEMPOTENCY_KEY',
+          message: 'The idempotency key must be 1 to 128 safe characters.',
+        },
+      });
+      return;
+    }
+
+    const result = await eventService.createEvent(input, organizerId, idempotencyKey);
+    if (result.status === 'idempotency-conflict') {
+      response.status(409).json({
+        error: {
+          code: 'IDEMPOTENCY_KEY_REUSED',
+          message: 'This idempotency key was already used with different event information.',
+        },
+      });
+      return;
+    }
     if (result.status === 'organizer-not-found') {
       response.status(400).json({
         error: {

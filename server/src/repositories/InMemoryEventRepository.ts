@@ -13,6 +13,18 @@ export function createInMemoryEventRepository(
 ): EventRepository {
   const events = seed.map((event) => ({ ...event }));
   let nextId = events.reduce((maxId, event) => Math.max(maxId, event.id), 0) + 1;
+  const idempotentCreates = new Map<string, { signature: string; event: Event }>();
+
+  const create = (input: NewEvent, organizerId: string): CreateEventResult => {
+    if (!Number.isSafeInteger(nextId) || nextId <= 0) {
+      return { status: 'failure' };
+    }
+
+    const event: Event = { ...input, id: nextId, registered: 0, organizerId };
+    nextId += 1;
+    events.push(event);
+    return { status: 'created', event: { ...event } };
+  };
 
   const matchingEvents = (format?: EventFormat): readonly Event[] =>
     events
@@ -36,15 +48,25 @@ export function createInMemoryEventRepository(
       };
     },
 
-    async create(input: NewEvent, organizerId): Promise<CreateEventResult> {
-      if (!Number.isSafeInteger(nextId) || nextId <= 0) {
-        return { status: 'failure' };
+    async create(input, organizerId): Promise<CreateEventResult> {
+      return create(input, organizerId);
+    },
+
+    async createIdempotent(input, organizerId, idempotencyKey): Promise<CreateEventResult> {
+      const scopedKey = `${organizerId}:${idempotencyKey}`;
+      const signature = JSON.stringify(input);
+      const existing = idempotentCreates.get(scopedKey);
+      if (existing !== undefined) {
+        return existing.signature === signature
+          ? { status: 'created', event: { ...existing.event } }
+          : { status: 'idempotency-conflict' };
       }
 
-      const event: Event = { ...input, id: nextId, registered: 0, organizerId };
-      nextId += 1;
-      events.push(event);
-      return { status: 'created', event: { ...event } };
+      const result = create(input, organizerId);
+      if (result.status === 'created') {
+        idempotentCreates.set(scopedKey, { signature, event: result.event });
+      }
+      return result;
     },
 
     async update(id, organizerId, changes): Promise<UpdateEventResult> {

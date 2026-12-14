@@ -13,6 +13,7 @@ import type {
   RepositoryReadResult,
   UpdateEventResult,
 } from './EventRepository.js';
+import { createIdempotentEvent } from './idempotentEventCreation.js';
 
 interface DatabaseError extends Error {
   code?: string;
@@ -103,6 +104,14 @@ export class DrizzleEventRepository implements EventRepository {
       }
       return { status: logAndClassifyFailure('create', error) };
     }
+  }
+
+  createIdempotent(
+    input: NewEvent,
+    organizerId: string,
+    idempotencyKey: string,
+  ): Promise<CreateEventResult> {
+    return createIdempotentEvent(this.pool, input, organizerId, idempotencyKey);
   }
 
   async update(id: number, organizerId: string, changes: EventChanges): Promise<UpdateEventResult> {

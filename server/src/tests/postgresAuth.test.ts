@@ -19,6 +19,10 @@ const validRegistration = {
   displayName: 'Seattle Organizer',
   password: 'Example-Only-Password-2026!',
 };
+const validLogin = {
+  email: validRegistration.email,
+  password: validRegistration.password,
+};
 const validEvent = {
   name: 'Seattle Winter League',
   city: 'Seattle',
@@ -149,7 +153,7 @@ describe.skipIf(databaseUrl === undefined)('PostgreSQL authentication integratio
     const app = createPersistentApp(pool);
     await request(app).post('/api/auth/register').set('Origin', origin).send(validRegistration);
     const response = await request(app).post('/api/auth/login')
-      .set('Origin', origin).send(validRegistration);
+      .set('Origin', origin).send(validLogin);
     const cookieHeader = response.headers['set-cookie']?.[0] ?? '';
 
     expect(response.status).toBe(200);
@@ -173,7 +177,7 @@ describe.skipIf(databaseUrl === undefined)('PostgreSQL authentication integratio
     const app = createPersistentApp(pool);
     await request(app).post('/api/auth/register').set('Origin', origin).send(validRegistration);
     const login = await request(app).post('/api/auth/login')
-      .set('Origin', origin).send(validRegistration);
+      .set('Origin', origin).send(validLogin);
     const token = rawToken(cookieFrom(login));
     const stored = await pool.query('SELECT token_hash FROM sessions');
 
@@ -187,7 +191,7 @@ describe.skipIf(databaseUrl === undefined)('PostgreSQL authentication integratio
     const registered = await request(firstApp).post('/api/auth/register')
       .set('Origin', origin).send(validRegistration);
     const login = await request(firstApp).post('/api/auth/login')
-      .set('Origin', origin).send(validRegistration);
+      .set('Origin', origin).send(validLogin);
     const restartedApp = createPersistentApp(pool);
     const identity = await request(restartedApp).get('/api/auth/me').set('Cookie', cookieFrom(login));
 
@@ -199,8 +203,12 @@ describe.skipIf(databaseUrl === undefined)('PostgreSQL authentication integratio
     const app = createPersistentApp(pool);
     await request(app).post('/api/auth/register').set('Origin', origin).send(validRegistration);
     const login = await request(app).post('/api/auth/login')
-      .set('Origin', origin).send(validRegistration);
-    await pool.query('UPDATE sessions SET expires_at = CURRENT_TIMESTAMP - interval \'1 second\' WHERE token_hash = $1',
+      .set('Origin', origin).send(validLogin);
+    await pool.query(
+      `UPDATE sessions
+       SET created_at = CURRENT_TIMESTAMP - interval '2 seconds',
+           expires_at = CURRENT_TIMESTAMP - interval '1 second'
+       WHERE token_hash = $1`,
       [hashSessionToken(rawToken(cookieFrom(login)))]);
 
     expect((await request(app).get('/api/auth/me').set('Cookie', cookieFrom(login))).status).toBe(401);
@@ -210,7 +218,7 @@ describe.skipIf(databaseUrl === undefined)('PostgreSQL authentication integratio
     const app = createPersistentApp(pool);
     await request(app).post('/api/auth/register').set('Origin', origin).send(validRegistration);
     const login = await request(app).post('/api/auth/login')
-      .set('Origin', origin).send(validRegistration);
+      .set('Origin', origin).send(validLogin);
     const cookie = cookieFrom(login);
     const logout = await request(app).post('/api/auth/logout')
       .set('Origin', origin).set('Cookie', cookie);
@@ -224,7 +232,7 @@ describe.skipIf(databaseUrl === undefined)('PostgreSQL authentication integratio
     const registration = await request(app).post('/api/auth/register')
       .set('Origin', origin).send(validRegistration);
     const login = await request(app).post('/api/auth/login')
-      .set('Origin', origin).send(validRegistration);
+      .set('Origin', origin).send(validLogin);
     const event = await request(app).post('/api/events')
       .set('Origin', origin).set('Cookie', cookieFrom(login)).send(validEvent);
     const stored = await pool.query('SELECT organizer_id::text FROM events WHERE id = $1',

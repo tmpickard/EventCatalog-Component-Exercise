@@ -7,6 +7,7 @@ export type ApiErrorKind =
   | 'network'
   | 'invalid_response'
   | 'unauthorized'
+  | 'forbidden'
   | 'cancelled';
 
 export class ApiError extends Error {
@@ -83,6 +84,9 @@ async function requestJson(
     if (response.status === 404) {
       throw new ApiError(message ?? 'The requested resource could not be found.', 'not_found', 404);
     }
+    if (response.status === 403) {
+      throw new ApiError(message ?? 'You do not have permission to perform this action.', 'forbidden', 403);
+    }
     if (response.status === 409) {
       throw new ApiError(message ?? 'The request conflicts with an existing resource.', 'conflict', 409);
     }
@@ -120,11 +124,23 @@ export function getJson(path: string, signal?: AbortSignal): Promise<unknown> {
   return requestJson(path, { method: 'GET', signal });
 }
 
-export function postJson(path: string, body?: unknown): Promise<unknown> {
+export function postJson(
+  path: string,
+  body?: unknown,
+  headers: HeadersInit = {},
+): Promise<unknown> {
   return requestJson(path, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...headers },
     body: body === undefined ? undefined : JSON.stringify(body),
+  });
+}
+
+export function patchJson(path: string, body: unknown): Promise<unknown> {
+  return requestJson(path, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
   });
 }
 
