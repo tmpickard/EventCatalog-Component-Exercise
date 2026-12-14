@@ -8,7 +8,7 @@
     "build": "tsc -p tsconfig.json",
     "start": "node dist/server.js",
     "test": "tsc --noEmit -p tsconfig.test.json && tsx --test src/tests/eventRoutes.test.ts src/tests/eventService.test.ts src/tests/authRoutes.test.ts src/tests/userService.test.ts src/tests/sessionService.test.ts",
-    "test:postgres": "vitest run src/tests/postgresEventRoutes.test.ts src/tests/eventRepositoryContract.test.ts"
+    "test:postgres": "vitest run src/tests/postgresAuth.test.ts src/tests/postgresEventRoutes.test.ts src/tests/eventRepositoryContract.test.ts"
   },
   "dependencies": {
     "argon2": "^0.45.2",

@@ -8,11 +8,12 @@ import type { SessionService } from './services/sessionService.js';
 import { createUserService } from './services/userService.js';
 import type { UserService } from './services/userService.js';
 import { invalidEventDataError } from './validation/eventValidation.js';
+import { DatabaseUnavailableError } from './repositories/databaseErrors.js';
 
 export interface AppOptions {
   userService?: UserService;
   sessionService?: SessionService;
-  trustedOrigin?: string;
+  trustedOrigin?: string | readonly string[];
   secureCookies?: boolean;
 }
 
@@ -22,21 +23,26 @@ export function createApp(
 ) {
   const app = express();
   const isProduction = process.env.NODE_ENV === 'production';
-  const trustedOrigin =
-    options.trustedOrigin ??
-    process.env.TRUSTED_ORIGIN ??
-    (isProduction ? undefined : 'http://localhost:5173');
+  const configuredOrigin = options.trustedOrigin ?? process.env.TRUSTED_ORIGIN;
+  const trustedOrigins =
+    configuredOrigin !== undefined
+      ? typeof configuredOrigin === 'string' ? [configuredOrigin] : configuredOrigin
+      : isProduction
+        ? undefined
+        : ['http://localhost:5173', 'http://127.0.0.1:5173'];
   const secureCookies = options.secureCookies ?? isProduction;
 
-  if (trustedOrigin === undefined) {
+  if (trustedOrigins === undefined || trustedOrigins.length === 0) {
     throw new Error('TRUSTED_ORIGIN must be configured for production.');
   }
-  const parsedTrustedOrigin = new URL(trustedOrigin);
-  if (
-    parsedTrustedOrigin.origin !== trustedOrigin ||
-    (isProduction && (parsedTrustedOrigin.protocol !== 'https:' || !secureCookies))
-  ) {
-    throw new Error('Production authentication requires an HTTPS trusted origin and secure cookies.');
+  for (const trustedOrigin of trustedOrigins) {
+    const parsedTrustedOrigin = new URL(trustedOrigin);
+    if (
+      parsedTrustedOrigin.origin !== trustedOrigin ||
+      (isProduction && (parsedTrustedOrigin.protocol !== 'https:' || !secureCookies))
+    ) {
+      throw new Error('Production authentication requires an HTTPS trusted origin and secure cookies.');
+    }
   }
 
   app.use(express.json());
@@ -46,13 +52,13 @@ export function createApp(
   });
 
   const sessionService = options.sessionService ?? createSessionService();
-  app.use('/api/events', createEventRoutes(eventService, sessionService, trustedOrigin));
+  app.use('/api/events', createEventRoutes(eventService, sessionService, trustedOrigins));
   app.use(
     '/api/auth',
     createAuthRoutes(
       options.userService ?? createUserService(),
       sessionService,
-      { secureCookies, trustedOrigin },
+      { secureCookies, trustedOrigin: trustedOrigins },
     ),
   );
 
@@ -66,6 +72,16 @@ export function createApp(
   });
 
   const errorHandler: ErrorRequestHandler = (error: unknown, _request, response, _next) => {
+    if (error instanceof DatabaseUnavailableError) {
+      response.status(503).json({
+        error: {
+          code: 'SERVICE_UNAVAILABLE',
+          message: 'The authentication service is temporarily unavailable.',
+        },
+      });
+      return;
+    }
+
     if (
       typeof error === 'object' &&
       error !== null &&

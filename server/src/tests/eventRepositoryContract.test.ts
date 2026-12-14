@@ -201,8 +201,8 @@ function defineRepositoryContract(name: string, createRepository: RepositoryFact
 
     it('preserves the HTTP status and domain response contract', async () => {
       const sessions = createSessionService();
-      const aliceCookie = `trainer_session=${sessions.createSession(aliceId).id}`;
-      const bobCookie = `trainer_session=${sessions.createSession(bobId).id}`;
+      const aliceCookie = `trainer_session=${(await sessions.createSession(aliceId)).id}`;
+      const bobCookie = `trainer_session=${(await sessions.createSession(bobId)).id}`;
       const origin = 'http://localhost:5173';
       const app = createApp(createEventService(repository), {
         sessionService: sessions,

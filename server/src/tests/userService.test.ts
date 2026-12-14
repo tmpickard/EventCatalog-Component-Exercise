@@ -17,7 +17,7 @@ describe('user service', () => {
     assert.equal(user.displayName, 'Organizer');
     assert.match(user.id, /^[0-9a-f-]{36}$/);
     assert.equal(user.createdAt, '2026-11-03T16:00:00.000Z');
-    assert.equal(service.getById(user.id)?.id, user.id);
+    assert.equal((await service.getById(user.id))?.id, user.id);
   });
 
   it('verifies a correct password and rejects an incorrect password', async () => {
@@ -42,6 +42,6 @@ describe('user service', () => {
 
     assert.equal(results.filter((result) => result.status === 'fulfilled').length, 1);
     assert.equal(results.filter((result) => result.status === 'rejected').length, 1);
-    assert.ok(service.getByEmail(input.email));
+    assert.ok(await service.getByEmail(input.email));
   });
 });

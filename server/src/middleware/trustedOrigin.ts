@@ -7,9 +7,12 @@ export const originNotAllowedError = {
   },
 };
 
-export function createTrustedOriginMiddleware(trustedOrigin: string): RequestHandler {
+export function createTrustedOriginMiddleware(
+  trustedOrigin: string | readonly string[],
+): RequestHandler {
+  const allowedOrigins = typeof trustedOrigin === 'string' ? [trustedOrigin] : trustedOrigin;
   return (request, response, next) => {
-    if (request.get('origin') !== trustedOrigin) {
+    if (!allowedOrigins.includes(request.get('origin') ?? '')) {
       response.status(403).json(originNotAllowedError);
       return;
     }

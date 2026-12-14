@@ -3,6 +3,10 @@ import { createApp } from './app.js';
 import { DrizzleEventRepository } from './repositories/DrizzleEventRepository.js';
 import { PostgresEventRepository } from './repositories/PostgresEventRepository.js';
 import { createEventService } from './services/eventService.js';
+import { PostgresUserRepository } from './repositories/PostgresUserRepository.js';
+import { PostgresSessionRepository } from './repositories/PostgresSessionRepository.js';
+import { createUserService } from './services/userService.js';
+import { createSessionService } from './services/sessionService.js';
 
 const storageMode = process.env.EVENT_STORAGE ?? 'memory';
 if (storageMode !== 'memory' && storageMode !== 'postgres') {
@@ -13,33 +17,41 @@ if (repositoryMode !== undefined && repositoryMode !== 'sql' && repositoryMode !
   throw new Error('EVENT_REPOSITORY must be either "sql" or "drizzle".');
 }
 const databaseEnabled = storageMode === 'postgres' || repositoryMode !== undefined;
+const authDatabaseEnabled =
+  databaseEnabled || (process.env.DATABASE_URL !== undefined && process.env.DATABASE_URL.length > 0);
 const selectedRepository = repositoryMode ?? 'sql';
 
 let pool: Pool | undefined;
-if (databaseEnabled) {
+if (authDatabaseEnabled) {
   const connectionString = process.env.DATABASE_URL;
   if (connectionString === undefined || connectionString.length === 0) {
-    throw new Error('DATABASE_URL must be configured when using a PostgreSQL event repository.');
+    throw new Error('DATABASE_URL must be configured when using PostgreSQL persistence.');
   }
   pool = new Pool({ connectionString });
 }
 
-const app =
+const app = createApp(
+  databaseEnabled && pool !== undefined
+    ? createEventService(
+        selectedRepository === 'drizzle'
+          ? new DrizzleEventRepository(pool)
+          : new PostgresEventRepository(pool),
+      )
+    : createEventService(),
   pool === undefined
-    ? createApp()
-    : createApp(
-        createEventService(
-          selectedRepository === 'drizzle'
-            ? new DrizzleEventRepository(pool)
-            : new PostgresEventRepository(pool),
-        ),
-      );
+    ? {}
+    : {
+        userService: createUserService(() => new Date(), new PostgresUserRepository(pool)),
+        sessionService: createSessionService(Date.now, new PostgresSessionRepository(pool)),
+      },
+);
 const port = Number(process.env.PORT ?? 3001);
 const server = app.listen(port, () => {
   const backend = databaseEnabled
     ? `${selectedRepository} PostgreSQL repository`
     : 'memory event storage';
-  console.log(`Event Catalog API listening on port ${port} (${backend})`);
+  const authentication = pool === undefined ? 'memory authentication' : 'PostgreSQL authentication';
+  console.log(`Event Catalog API listening on port ${port} (${backend}; ${authentication})`);
 });
 
 async function shutdown(): Promise<void> {

@@ -52,13 +52,13 @@ function getSetCookie(response: request.Response): string {
 async function registerUser(
   body: Record<string, unknown> = validRegistration,
 ): Promise<request.Response> {
-  return request(app).post('/api/auth/register').send(body);
+  return request(app).post('/api/auth/register').set('Origin', trustedOrigin).send(body);
 }
 
 async function loginUser(
   credentials = { email: validRegistration.email, password: validRegistration.password },
 ): Promise<request.Response> {
-  return request(app).post('/api/auth/login').send(credentials);
+  return request(app).post('/api/auth/login').set('Origin', trustedOrigin).send(credentials);
 }
 
 beforeEach(() => resetApp());
@@ -134,12 +134,12 @@ describe('POST /api/auth/register', () => {
     });
 
     assert.equal(response.status, 400);
-    assert.equal(userService.getByEmail(validRegistration.email), undefined);
+    assert.equal(await userService.getByEmail(validRegistration.email), undefined);
   });
 
   it('stores a one-way Argon2id password hash, not the plaintext password', async () => {
     assert.equal((await registerUser()).status, 201);
-    const user = userService.getByEmail(validRegistration.email);
+    const user = await userService.getByEmail(validRegistration.email);
 
     assert.ok(user);
     assert.match(user.passwordHash, /^\$argon2id\$v=19\$m=19456,t=2,p=1\$/);
@@ -151,8 +151,8 @@ describe('POST /api/auth/register', () => {
     await registerUser();
     await registerUser({ ...validRegistration, email: 'second@example.com' });
 
-    const first = userService.getByEmail(validRegistration.email);
-    const second = userService.getByEmail('second@example.com');
+    const first = await userService.getByEmail(validRegistration.email);
+    const second = await userService.getByEmail('second@example.com');
     assert.ok(first && second);
     assert.notEqual(first.passwordHash, second.passwordHash);
   });
@@ -161,9 +161,29 @@ describe('POST /api/auth/register', () => {
     await registerUser();
     await registerUser({ ...validRegistration, email: 'second@example.com' });
 
-    assert.ok(userService.getByEmail(validRegistration.email));
-    assert.ok(userService.getByEmail('second@example.com'));
-    assert.equal(userService.getById('user_client'), undefined);
+    assert.ok(await userService.getByEmail(validRegistration.email));
+    assert.ok(await userService.getByEmail('second@example.com'));
+    assert.equal(await userService.getById('user_client'), undefined);
+  });
+
+  it('rejects registration from an untrusted browser origin', async () => {
+    const response = await request(app)
+      .post('/api/auth/register')
+      .set('Origin', 'https://attacker.example')
+      .send(validRegistration);
+
+    assert.equal(response.status, 403);
+    assert.equal(await userService.getByEmail(validRegistration.email), undefined);
+  });
+
+  it('accepts the configured loopback development origin alias', async () => {
+    const defaultOriginApp = createApp(undefined, { userService, sessionService });
+    const response = await request(defaultOriginApp)
+      .post('/api/auth/register')
+      .set('Origin', 'http://127.0.0.1:5173')
+      .send(validRegistration);
+
+    assert.equal(response.status, 201);
   });
 });
 
@@ -228,6 +248,7 @@ describe('POST /api/auth/login', () => {
   it('rejects malformed login bodies', async () => {
     const response = await request(app)
       .post('/api/auth/login')
+      .set('Origin', trustedOrigin)
       .send({ email: validRegistration.email, password: validRegistration.password, id: 'user_spoofed' });
 
     assert.equal(response.status, 400);

@@ -66,8 +66,8 @@ describe.skipIf(databaseUrl === undefined)('PostgreSQL event API integration', (
       [aliceId, bobId],
     );
     sessions = createSessionService();
-    aliceCookie = `trainer_session=${sessions.createSession(aliceId).id}`;
-    bobCookie = `trainer_session=${sessions.createSession(bobId).id}`;
+    aliceCookie = `trainer_session=${(await sessions.createSession(aliceId)).id}`;
+    bobCookie = `trainer_session=${(await sessions.createSession(bobId)).id}`;
     app = createApp(createEventService(new PostgresEventRepository(databasePool)), {
       sessionService: sessions,
       trustedOrigin: origin,
@@ -145,7 +145,7 @@ describe.skipIf(databaseUrl === undefined)('PostgreSQL event API integration', (
   });
 
   it('rejects an authenticated organizer missing from PostgreSQL without inserting an event', async () => {
-    const missingCookie = `trainer_session=${sessions.createSession(missingOrganizerId).id}`;
+    const missingCookie = `trainer_session=${(await sessions.createSession(missingOrganizerId)).id}`;
     const response = await authenticatedPost(missingCookie).send(validEvent);
     expect(response.status).toBe(400);
     expect(response.body.error.code).toBe('ORGANIZER_NOT_FOUND');
@@ -225,7 +225,7 @@ describe.skipIf(databaseUrl === undefined)('PostgreSQL event API integration', (
     });
     try {
       const outageSessions = createSessionService();
-      const outageCookie = `trainer_session=${outageSessions.createSession(aliceId).id}`;
+      const outageCookie = `trainer_session=${(await outageSessions.createSession(aliceId)).id}`;
       const outageApp = createApp(
         createEventService(new PostgresEventRepository(unavailablePool)),
         { sessionService: outageSessions, trustedOrigin: origin },

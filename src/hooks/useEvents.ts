@@ -45,6 +45,8 @@ export function getErrorMessage(kind: ApiErrorKind): string {
   switch (kind) {
     case 'invalid_request':
       return 'The request contains invalid information.';
+    case 'conflict':
+      return 'The request conflicts with an existing resource.';
     case 'not_found':
       return 'The requested event could not be found.';
     case 'unavailable':
@@ -53,6 +55,8 @@ export function getErrorMessage(kind: ApiErrorKind): string {
       return 'Unable to connect to the event service. Check your connection and try again.';
     case 'invalid_response':
       return 'The event service returned an invalid response. Please try again.';
+    case 'unauthorized':
+      return 'Authentication is required.';
     case 'server':
       return 'The event service encountered an error. Please try again.';
     case 'cancelled':
