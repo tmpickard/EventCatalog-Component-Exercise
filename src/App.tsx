@@ -1,15 +1,7 @@
-import { useEffect, useReducer, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import './App.css';
-import type {
-  CatalogPreferences,
-  CreateEventInput,
-  Event,
-  EventUpdate,
-  EventStatusFilter,
-} from './types/event';
-import CreateEventForm from './components/CreateEventForm';
-import EditEventForm from './components/EditEventForm';
+import type { EventFormatFilter, EventStatusFilter } from './types/event';
 import EventCatalog from './components/EventCatalog';
 import EventDetails from './components/EventDetails';
 import EventFilter, {
@@ -20,9 +12,7 @@ import EventSummary from './components/EventSummary';
 import SearchAndSortControls from './components/SearchAndSortControls';
 import { filterEvents, sortEvents } from './domain/eventSelectors';
 import useCatalogPreferences from './hooks/useCatalogPreferences';
-import eventReducer from './state/eventReducer';
-import type { EventState } from './state/eventReducer';
-import validateEvents from './utils/validateEvents';
+import useEvents, { getErrorMessage } from './hooks/useEvents';
 
 function getReturnFocusEventId(state: unknown): number | null {
   if (
@@ -32,45 +22,75 @@ function getReturnFocusEventId(state: unknown): number | null {
   ) {
     return null;
   }
-
   const { focusEventId } = state;
   return typeof focusEventId === 'number' && Number.isSafeInteger(focusEventId)
     ? focusEventId
     : null;
 }
 
-interface DashboardPageProps {
-  events: Event[];
-  catalogPreferences: CatalogPreferences;
-  onResetEvents: () => void;
-  onCatalogPreferenceChange: <K extends keyof CatalogPreferences>(
-    key: K,
-    value: CatalogPreferences[K],
-  ) => void;
-}
-
-function DashboardPage({
-  events,
-  catalogPreferences,
-  onResetEvents,
-  onCatalogPreferenceChange,
-}: DashboardPageProps) {
+function CatalogPage() {
+  const request = useEvents();
+  const location = useLocation();
+  const {
+    catalogPreferences,
+    updateCatalogPreference: updatePreference,
+  } = useCatalogPreferences();
   const [statusFilter, setStatusFilter] = useState<EventStatusFilter>('all');
+  const [locationFilter, setLocationFilter] = useState('all');
+  const returnFocusEventId = getReturnFocusEventId(location.state);
 
-  const { selectedFormat, searchQuery, sortOption, resultsDensity } =
-    catalogPreferences;
+  useEffect(() => {
+    if (request.status !== 'success' || returnFocusEventId === null) {
+      return;
+    }
 
+    const returnLink = document.getElementById(
+      `event-details-link-${returnFocusEventId}`,
+    );
+    (returnLink ?? document.querySelector<HTMLElement>('.app-content h1'))?.focus();
+  }, [request.status, returnFocusEventId]);
+
+  if (request.status === 'loading') {
+    return (
+      <>
+        <h1 tabIndex={-1}>Community Events</h1>
+        <section className="request-state" aria-busy="true">
+          <p role="status">Loading upcoming events...</p>
+        </section>
+      </>
+    );
+  }
+
+  if (request.status === 'error') {
+    return (
+      <>
+        <h1 tabIndex={-1}>Unable to Load Events</h1>
+        <section className="request-state" role="alert" aria-atomic="true">
+          <p>{getErrorMessage(request.error.kind)}</p>
+          <button type="button" onClick={request.refresh}>
+            Retry loading events
+          </button>
+        </section>
+      </>
+    );
+  }
+
+  const { events, refreshStatus, refreshError } = request;
+  const locations = [...new Set(events.map((event) => `${event.city}, ${event.state}`))]
+    .sort((a, b) => a.localeCompare(b));
   const visibleEvents = sortEvents(
     filterEvents(events, {
       status: statusFilter,
-      type: selectedFormat,
-      search: searchQuery,
+      type: catalogPreferences.selectedFormat,
+      search: catalogPreferences.searchQuery,
+      location: locationFilter,
     }),
-    sortOption,
+    catalogPreferences.sortOption,
   );
 
   return (
     <>
+      <h1 tabIndex={-1}>Community Events</h1>
       <section id="dashboard">
         <h2>Event Dashboard</h2>
         <EventSummary events={visibleEvents} />
@@ -80,17 +100,17 @@ function DashboardPage({
         <div className="event-toolbar">
           <div className="event-filters">
             <SearchAndSortControls
-              value={searchQuery}
+              value={catalogPreferences.searchQuery}
               onSearchChange={(nextSearch) =>
-                onCatalogPreferenceChange('searchQuery', nextSearch)
+                updatePreference('searchQuery', nextSearch)
               }
-              sortBy={sortOption}
+              sortBy={catalogPreferences.sortOption}
               onSortChange={(nextSort) =>
-                onCatalogPreferenceChange('sortOption', nextSort)
+                updatePreference('sortOption', nextSort)
               }
-              density={resultsDensity}
+              density={catalogPreferences.resultsDensity}
               onDensityChange={(nextDensity) =>
-                onCatalogPreferenceChange('resultsDensity', nextDensity)
+                updatePreference('resultsDensity', nextDensity)
               }
             />
             <EventFilter
@@ -103,26 +123,49 @@ function DashboardPage({
             <EventFilter
               id="type-filter"
               label="Format"
-              value={selectedFormat}
-              onChange={(nextFormat) =>
-                onCatalogPreferenceChange('selectedFormat', nextFormat)
+              value={catalogPreferences.selectedFormat}
+              onChange={(nextFormat: EventFormatFilter) =>
+                updatePreference('selectedFormat', nextFormat)
               }
               options={typeFilterOptions}
             />
+            <div className="event-filter">
+              <label htmlFor="location-filter">Location</label>
+              <select
+                id="location-filter"
+                value={locationFilter}
+                onChange={(event) => setLocationFilter(event.currentTarget.value)}
+              >
+                <option value="all">All Locations</option>
+                {locations.map((location) => (
+                  <option key={location} value={location}>
+                    {location}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
-
-          <Link to="/create" className="button-link">
-            Create Event
-          </Link>
-          <button type="button" className="secondary-button" onClick={onResetEvents}>
-            Reset Events
+          <button type="button" onClick={request.refresh}>
+            Refresh events
           </button>
         </div>
+
+        {refreshStatus === 'refreshing' && (
+          <p role="status" aria-atomic="true">Refreshing events...</p>
+        )}
+        {refreshStatus === 'error' && refreshError && (
+          <div role="alert" className="request-state">
+            <p>{getErrorMessage(refreshError.kind)}</p>
+            <button type="button" onClick={request.refresh}>
+              Retry refresh
+            </button>
+          </div>
+        )}
 
         <EventCatalog
           events={visibleEvents}
           totalCount={events.length}
-          density={resultsDensity}
+          density={catalogPreferences.resultsDensity}
         />
       </section>
     </>
@@ -131,218 +174,37 @@ function DashboardPage({
 
 function App() {
   const location = useLocation();
-  const [eventRequest, dispatch] = useReducer(
-    eventReducer,
-    { status: 'loading', requestId: 0 } satisfies EventState,
-  );
-  const [retryCount, setRetryCount] = useState(0);
-  const [notification, setNotification] = useState('');
-  const requestIdRef = useRef(0);
   const previousPathnameRef = useRef(location.pathname);
-  const pendingRouteFocusRef = useRef(false);
-  const {
-    catalogPreferences,
-    updateCatalogPreference: handleCatalogPreferenceChange,
-  } = useCatalogPreferences();
+  const returnFocusEventId = getReturnFocusEventId(location.state);
 
   useEffect(() => {
-    const controller = new AbortController();
-    const requestId = ++requestIdRef.current;
-    dispatch({ type: 'loadStarted', requestId });
+    document.title = location.pathname.startsWith('/events/')
+      ? 'Event Details | Trainer Events'
+      : 'Community Events | Trainer Events';
 
-    async function loadEvents() {
-      try {
-        const response = await fetch('/events.json', {
-          signal: controller.signal,
-        });
-        if (!response.ok) {
-          throw new Error(`The events request failed with status ${response.status}.`);
-        }
-
-        const responseData: unknown = await response.json();
-        dispatch({
-          type: 'loadSucceeded',
-          requestId,
-          events: validateEvents(responseData),
-        });
-      } catch (error: unknown) {
-        if (controller.signal.aborted) {
-          return;
-        }
-
-        dispatch({
-          type: 'loadFailed',
-          requestId,
-          error:
-            error instanceof Error
-              ? error
-              : new Error('An unexpected error occurred while loading events.'),
-        });
+    if (previousPathnameRef.current !== location.pathname) {
+      previousPathnameRef.current = location.pathname;
+      if (location.pathname !== '/events' || returnFocusEventId === null) {
+        document.querySelector<HTMLElement>('.app-content h1')?.focus();
       }
     }
-
-    void loadEvents();
-    return () => controller.abort();
-  }, [retryCount]);
-
-  const handleCreateEvent = (eventInput: CreateEventInput) => {
-    const newEvent: Event = {
-      id: Date.now(),
-      ...eventInput,
-      registered: 0,
-    };
-
-    dispatch({ type: 'eventCreated', event: newEvent });
-    setNotification(
-      `${newEvent.name} has been added to the community event catalog.`,
-    );
-  };
-
-  const handleUpdateEvent = (updatedEvent: Event) => {
-    const changes: EventUpdate = {
-      name: updatedEvent.name,
-      city: updatedEvent.city,
-      state: updatedEvent.state,
-      date: updatedEvent.date,
-      capacity: updatedEvent.capacity,
-      format: updatedEvent.format,
-    };
-    dispatch({ type: 'eventUpdated', eventId: updatedEvent.id, changes });
-    setNotification(`${updatedEvent.name} has been updated.`);
-  };
-
-  const routeEventId = Number(location.pathname.split('/').at(-1));
-  const routeEvent =
-    eventRequest.status === 'success' &&
-    (location.pathname.startsWith('/events/') ||
-      location.pathname.startsWith('/edit/')) &&
-    Number.isSafeInteger(routeEventId)
-      ? eventRequest.events.find((event) => event.id === routeEventId)
-      : undefined;
-  const returnFocusEventId =
-    location.pathname === '/events'
-      ? getReturnFocusEventId(location.state)
-      : null;
-
-  useEffect(() => {
-    if (location.pathname === '/' || location.pathname === '/events') {
-      document.title = 'Community Events | Trainer Events';
-    } else if (location.pathname === '/create') {
-      document.title = 'Create Event | Trainer Events';
-    } else if (location.pathname.startsWith('/edit/')) {
-      document.title = routeEvent
-        ? `Edit ${routeEvent.name} | Trainer Events`
-        : 'Edit Event | Trainer Events';
-    } else if (location.pathname.startsWith('/events/')) {
-      document.title = `${routeEvent?.name ?? 'Event Not Found'} | Trainer Events`;
-    } else {
-      document.title = 'Trainer Events';
-    }
-
-    const routeChanged = previousPathnameRef.current !== location.pathname;
-    previousPathnameRef.current = location.pathname;
-    if (routeChanged) {
-      pendingRouteFocusRef.current = true;
-    }
-
-    if (
-      pendingRouteFocusRef.current &&
-      eventRequest.status === 'success'
-    ) {
-      const returnLink =
-        returnFocusEventId === null
-          ? null
-          : document.getElementById(
-              `event-details-link-${returnFocusEventId}`,
-            );
-      const pageHeading =
-        document.querySelector<HTMLElement>('.app-content h1');
-      (returnLink ?? pageHeading)?.focus();
-      pendingRouteFocusRef.current = false;
-    }
-  }, [
-    eventRequest.status,
-    location.pathname,
-    location.state,
-    returnFocusEventId,
-    routeEvent,
-  ]);
+  }, [location.pathname, returnFocusEventId]);
 
   return (
     <>
       <header className="app-header">
         <nav aria-label="Primary navigation">
           <Link to="/events">Event Catalog</Link>
-          <Link to="/create">Create Event</Link>
         </nav>
       </header>
 
       <main className="app-content">
-        <p className="operation-notification" role="status" aria-atomic="true">
-          {notification}
-        </p>
-        <p className="request-announcement" role="status" aria-atomic="true">
-          {eventRequest.status === 'loading' ? 'Loading upcoming events...' : ''}
-        </p>
-        {eventRequest.status === 'loading' && (
-          <section className="request-state">
-            <h1>Community Events</h1>
-          </section>
-        )}
-        {eventRequest.status === 'error' && (
-          <section className="request-state" role="alert" aria-atomic="true">
-            <h1>Unable to Load Events</h1>
-            <p>We couldn&apos;t retrieve the upcoming community events.</p>
-            <p>Please try again.</p>
-            <button
-              type="button"
-              onClick={() => setRetryCount((count) => count + 1)}
-            >
-              Retry
-            </button>
-          </section>
-        )}
-        {eventRequest.status === 'success' && (
-          <>
-            <Routes>
-              <Route path="/" element={<Navigate to="/events" replace />} />
-              <Route
-                path="/events"
-                element={
-                  <>
-                    <h1 tabIndex={-1}>Community Events</h1>
-                    <DashboardPage
-                      events={eventRequest.events}
-                      catalogPreferences={catalogPreferences}
-                      onResetEvents={() => {
-                        dispatch({ type: 'eventsReset' });
-                        setNotification('');
-                      }}
-                      onCatalogPreferenceChange={handleCatalogPreferenceChange}
-                    />
-                  </>
-                }
-              />
-              <Route
-                path="/create"
-                element={<CreateEventForm onCreateEvent={handleCreateEvent} />}
-              />
-              <Route
-                path="/edit/:eventId"
-                element={
-                  <EditEventForm
-                    events={eventRequest.events}
-                    onUpdateEvent={handleUpdateEvent}
-                  />
-                }
-              />
-              <Route
-                path="/events/:eventId"
-                element={<EventDetails events={eventRequest.events} />}
-              />
-            </Routes>
-          </>
-        )}
+        <Routes>
+          <Route path="/" element={<Navigate to="/events" replace />} />
+          <Route path="/events" element={<CatalogPage />} />
+          <Route path="/events/:eventId" element={<EventDetails />} />
+          <Route path="*" element={<Navigate to="/events" replace />} />
+        </Routes>
       </main>
     </>
   );

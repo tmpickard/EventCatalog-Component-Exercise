@@ -9,6 +9,11 @@ export interface Event {
   capacity: number;
   registered: number;
   format: EventFormat;
+  organizerId?: string;
+}
+
+export interface ApiEvent extends Event {
+  organizerId: string;
 }
 
 export type EventUpdate = Pick<

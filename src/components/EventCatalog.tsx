@@ -26,6 +26,14 @@ function EventCatalog({
           density={density}
         />
       ))}
+
+      {events.length === 0 && (
+        <p>
+          {totalCount === 0
+            ? 'There are no events available yet.'
+            : 'No events match your current filters.'}
+        </p>
+      )}
     </section>
   );
 }

@@ -10,6 +10,7 @@ export const e2eEvents: Event[] = [
     capacity: 32,
     registered: 20,
     format: 'League',
+    organizerId: '00000000-0000-0000-0000-000000000001',
   },
   {
     id: 18,
@@ -20,6 +21,7 @@ export const e2eEvents: Event[] = [
     capacity: 64,
     registered: 48,
     format: 'Tournament',
+    organizerId: '00000000-0000-0000-0000-000000000001',
   },
   {
     id: 19,
@@ -30,6 +32,7 @@ export const e2eEvents: Event[] = [
     capacity: 24,
     registered: 8,
     format: 'Casual',
+    organizerId: '00000000-0000-0000-0000-000000000001',
   },
   {
     id: 20,
@@ -40,6 +43,7 @@ export const e2eEvents: Event[] = [
     capacity: 32,
     registered: 32,
     format: 'Tournament',
+    organizerId: '00000000-0000-0000-0000-000000000001',
   },
   {
     id: 21,
@@ -50,5 +54,6 @@ export const e2eEvents: Event[] = [
     capacity: 16,
     registered: 4,
     format: 'League',
+    organizerId: '00000000-0000-0000-0000-000000000001',
   },
 ];

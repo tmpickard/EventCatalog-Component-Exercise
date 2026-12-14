@@ -1,9 +1,7 @@
+import { useEffect } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import type { Event } from '../types/event';
-
-interface EventDetailsProps {
-  events: Event[];
-}
+import useEvent from '../hooks/useEvent';
+import { getErrorMessage } from '../hooks/useEvents';
 
 function parseEventId(value: string | undefined): number | null {
   if (!value || !/^\d+$/.test(value)) {
@@ -11,27 +9,74 @@ function parseEventId(value: string | undefined): number | null {
   }
 
   const eventId = Number(value);
-  return Number.isSafeInteger(eventId) ? eventId : null;
+  return Number.isSafeInteger(eventId) && eventId > 0 ? eventId : null;
 }
 
-function EventDetails({ events }: EventDetailsProps) {
+function EventDetails() {
   const { eventId: eventIdParameter } = useParams();
   const eventId = parseEventId(eventIdParameter);
-  const event = eventId === null
-    ? undefined
-    : events.find((candidate) => candidate.id === eventId);
+  const request = useEvent(eventId);
+  const pageTitle =
+    request.status === 'success'
+      ? `${request.event.name} | Trainer Events`
+      : request.status === 'error' && request.error.kind === 'not_found'
+        ? 'Event Not Found | Trainer Events'
+        : request.status === 'invalid'
+          ? 'Invalid Event | Trainer Events'
+          : 'Event Details | Trainer Events';
 
-  if (!event) {
+  useEffect(() => {
+    document.title = pageTitle;
+  }, [pageTitle]);
+
+  if (request.status === 'invalid') {
     return (
       <section className="create-event-page">
-        <h1 tabIndex={-1}>Event not found</h1>
-        <p>The event address may be invalid, or the event may no longer exist.</p>
         <Link to="/events" className="button-link">
           Back to Event Catalog
         </Link>
+        <h1 tabIndex={-1}>Invalid event</h1>
+        <p>The event address must contain a valid event identifier.</p>
       </section>
     );
   }
+
+  if (request.status === 'loading') {
+    return (
+      <section className="request-state" aria-busy="true">
+        <Link to="/events" className="button-link">
+          Back to Event Catalog
+        </Link>
+        <h1>Loading event details...</h1>
+        <p role="status">Loading event details...</p>
+      </section>
+    );
+  }
+
+  if (request.status === 'error') {
+    const notFound = request.error.kind === 'not_found';
+    const title = notFound
+      ? 'Event not found'
+      : request.error.kind === 'invalid_request'
+        ? 'Invalid event'
+        : 'Unable to Load Event';
+    return (
+      <section className="request-state" role="alert" aria-atomic="true">
+        <Link to="/events" className="button-link">
+          Back to Event Catalog
+        </Link>
+        <h1>{title}</h1>
+        <p>{getErrorMessage(request.error.kind)}</p>
+        {!notFound && (
+          <button type="button" onClick={request.refresh}>
+            Retry loading event
+          </button>
+        )}
+      </section>
+    );
+  }
+
+  const { event } = request;
 
   return (
     <section className="event-details">
