@@ -1,0 +1,101 @@
+import {
+  bigint,
+  check,
+  char,
+  date,
+  foreignKey,
+  integer,
+  pgTable,
+  text,
+  timestamp,
+  unique,
+  uniqueIndex,
+  uuid,
+  varchar,
+} from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
+
+export const users = pgTable(
+  'users',
+  {
+    id: uuid('id').primaryKey(),
+    email: varchar('email', { length: 254 }).notNull(),
+    displayName: varchar('display_name', { length: 60 }).notNull(),
+    passwordHash: text('password_hash').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    check('users_email_nonblank', sql`btrim(${table.email}) <> ''`),
+    check('users_display_name_nonblank', sql`btrim(${table.displayName}) <> ''`),
+    check('users_password_hash_nonblank', sql`btrim(${table.passwordHash}) <> ''`),
+    uniqueIndex('users_email_normalized_uq').on(sql`lower(btrim(${table.email}))`),
+  ],
+);
+
+export const events = pgTable(
+  'events',
+  {
+    id: bigint('id', { mode: 'bigint' }).generatedAlwaysAsIdentity().primaryKey(),
+    organizerId: uuid('organizer_id').notNull(),
+    name: varchar('name', { length: 150 }).notNull(),
+    city: varchar('city', { length: 100 }).notNull(),
+    state: char('state', { length: 2 }).notNull(),
+    date: date('event_date', { mode: 'string' }).notNull(),
+    capacity: integer('capacity').notNull(),
+    registered: integer('registered').notNull().default(0),
+    format: varchar('format', { length: 20 }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    foreignKey({
+      name: 'events_organizer_id_fkey',
+      columns: [table.organizerId],
+      foreignColumns: [users.id],
+    }).onDelete('restrict'),
+    check('events_name_nonblank', sql`btrim(${table.name}) <> ''`),
+    check('events_city_nonblank', sql`btrim(${table.city}) <> ''`),
+    check('events_state_nonblank', sql`btrim(${table.state}) <> ''`),
+    check('events_capacity_positive', sql`${table.capacity} > 0`),
+    check('events_registered_nonnegative', sql`${table.registered} >= 0`),
+    check('events_registered_within_capacity', sql`${table.registered} <= ${table.capacity}`),
+    check(
+      'events_format_supported',
+      sql`${table.format} IN ('League', 'Tournament', 'Casual')`,
+    ),
+  ],
+);
+
+export const eventRegistrations = pgTable(
+  'event_registrations',
+  {
+    id: bigint('id', { mode: 'bigint' }).generatedAlwaysAsIdentity().primaryKey(),
+    eventId: bigint('event_id', { mode: 'bigint' }).notNull(),
+    userId: uuid('user_id').notNull(),
+    registeredAt: timestamp('registered_at', { withTimezone: true, mode: 'date' })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    unique('event_registrations_event_id_user_id_key').on(table.eventId, table.userId),
+    foreignKey({
+      name: 'event_registrations_event_id_fkey',
+      columns: [table.eventId],
+      foreignColumns: [events.id],
+    }).onDelete('restrict'),
+    foreignKey({
+      name: 'event_registrations_user_id_fkey',
+      columns: [table.userId],
+      foreignColumns: [users.id],
+    }).onDelete('restrict'),
+  ],
+);

@@ -91,7 +91,7 @@ Event creation accepts `name`, `city`, `state`, `date`, `capacity`, and `format`
 
 Authentication uses independent in-memory user and session services; registration does not log in the new user. User identifiers are UUIDs so they can be used as PostgreSQL organizer identifiers. Passwords are hashed with Argon2id at 19 MiB memory, two iterations, and parallelism one (the Argon2 library's default variant is Argon2id). These exercise parameters should be benchmarked for production. Sessions use a 24-hour server-enforced lifetime and an HTTP-only, SameSite=Strict cookie. In development the cookie is not Secure; production requires `TRUSTED_ORIGIN` to be an HTTPS origin and enables Secure cookies. Authenticated logout requests require an exact matching `Origin`. Authentication remains in memory and does not persist across server restarts or multiple server processes.
 
-The backend defaults to in-memory event storage. To use the PostgreSQL event repository for **all** event reads, creation, updates, and deletion, configure `EVENT_STORAGE=postgres` and `DATABASE_URL` before starting the server. Apply `database/schema.sql` and grant the app role access to the event tables and identity sequence as described below. The active PostgreSQL event repository uses database-generated IDs, atomic ownership/capacity checks, and transactions for updates and deletes. Delete requests are rejected with `409 EVENT_HAS_REGISTRATIONS` when an event has registrations, preserving participant records and foreign-key integrity.
+The backend defaults to in-memory event storage. To select a PostgreSQL repository for all event reads, creation, updates, and deletion, configure `EVENT_REPOSITORY=sql` or `EVENT_REPOSITORY=drizzle`, together with `DATABASE_URL`, before starting the server. Both implementations use the existing `database/schema.sql` schema and the same event service. For backward compatibility, `EVENT_STORAGE=postgres` still selects the handwritten SQL repository when `EVENT_REPOSITORY` is unset. Apply the schema and grant the app role access to the event tables and identity sequences as described below. Neither implementation automatically applies migrations. Updates use transactions and lock the event row while checking its owner and current registration count, coordinating with the registration trigger. Delete requests are rejected with `409 EVENT_HAS_REGISTRATIONS` when an event has registrations, preserving participant records and foreign-key integrity.
 
 PostgreSQL mode does not migrate or persist authentication accounts. A registered in-memory user is not automatically a row in PostgreSQL `users`; creating an event for an identity absent from that table is rejected with `400 ORGANIZER_NOT_FOUND`. The database must contain the same UUID as the trusted session identity. This is a temporary limitation until authentication persistence is migrated.
 
@@ -111,14 +111,16 @@ $env:EVENTS_TEST_DATABASE_URL = 'postgresql://trainer_events_owner@localhost:543
 npm --prefix server run test:postgres
 ```
 
-The test database name must contain `_test`; test fixtures and schema are cleaned up afterward. The tests use real PostgreSQL, Vitest, and Supertest. They are skipped when `EVENTS_TEST_DATABASE_URL` is unset.
+The test database name must contain `_test`; test fixtures and schema are cleaned up afterward. The tests use real PostgreSQL, Vitest, and Supertest. Shared repository contract and concurrency tests run against both repositories; the API integration tests exercise the SQL-backed service. They are skipped when `EVENTS_TEST_DATABASE_URL` is unset.
 
 ## PostgreSQL development database
 
 The database can be used by the Express event API by selecting PostgreSQL event
 storage as described above. Authentication remains in memory. Use a currently
 supported PostgreSQL release (17 or newer; this workspace has PostgreSQL 18
-installed). Docker and an ORM are not required.
+installed). Docker is not required. The optional Drizzle repository uses the
+existing `pg` connection pool and schema; it does not apply migrations at
+startup.
 
 ### Create the development database and roles
 
