@@ -6,8 +6,11 @@ import request from 'supertest';
 import { Pool } from 'pg';
 import { createApp } from '../app.js';
 import { PostgresEventRepository } from '../repositories/PostgresEventRepository.js';
+import { PostgresSessionRepository } from '../repositories/PostgresSessionRepository.js';
+import { PostgresUserRepository } from '../repositories/PostgresUserRepository.js';
 import { createEventService } from '../services/eventService.js';
 import { createSessionService } from '../services/sessionService.js';
+import { createUserService } from '../services/userService.js';
 import type { SessionService } from '../services/sessionService.js';
 
 const databaseUrl = process.env.EVENTS_TEST_DATABASE_URL;
@@ -51,7 +54,12 @@ describe.skipIf(databaseUrl === undefined)('PostgreSQL event API integration', (
       fileURLToPath(new URL('../../../database/schema.sql', import.meta.url)),
       'utf8',
     );
+    const sessionsMigration = await readFile(
+      fileURLToPath(new URL('../../../database/migrations/0002_persistent_sessions.sql', import.meta.url)),
+      'utf8',
+    );
     await databasePool.query(schema);
+    await databasePool.query(sessionsMigration);
   });
 
   beforeEach(async () => {
@@ -106,6 +114,135 @@ describe.skipIf(databaseUrl === undefined)('PostgreSQL event API integration', (
   it('takes the organizer UUID from the authenticated session', async () => {
     const response = await authenticatedPost().send(validEvent);
     expect(response.body.data.organizerId).toBe(aliceId);
+  });
+
+  it('replays an idempotent creation after constructing a fresh API instance', async () => {
+    const first = await authenticatedPost()
+      .set('Idempotency-Key', 'restart-persistent-key')
+      .send(validEvent);
+    const restartedApp = createApp(
+      createEventService(new PostgresEventRepository(databasePool)),
+      { sessionService: sessions, trustedOrigin: origin },
+    );
+    const retry = await request(restartedApp)
+      .post('/api/events')
+      .set('Cookie', aliceCookie)
+      .set('Origin', origin)
+      .set('Idempotency-Key', 'restart-persistent-key')
+      .send(validEvent);
+    expect(first.status).toBe(201);
+    expect(retry.status).toBe(201);
+    expect(retry.body.data).toEqual(first.body.data);
+    expect(await eventCount()).toBe(1);
+  });
+
+  it('rejects a persistent idempotency key reused for different input', async () => {
+    await authenticatedPost().set('Idempotency-Key', 'persistent-conflict').send(validEvent);
+    const response = await authenticatedPost()
+      .set('Idempotency-Key', 'persistent-conflict')
+      .send({ ...validEvent, capacity: 48 });
+    expect(response.status).toBe(409);
+    expect(await eventCount()).toBe(1);
+  });
+
+  it('serializes concurrent PostgreSQL creation retries with the same key', async () => {
+    const responses = await Promise.all(
+      Array.from({ length: 5 }, () =>
+        authenticatedPost().set('Idempotency-Key', 'postgres-race').send(validEvent),
+      ),
+    );
+    expect(responses.every((response) => response.status === 201)).toBe(true);
+    expect(new Set(responses.map((response) => response.body.data.id)).size).toBe(1);
+    expect(await eventCount()).toBe(1);
+  });
+
+  it('smokes persistent registration, login, creation, editing, public reads, and restart persistence', async () => {
+    const smokeUserService = createUserService(
+      () => new Date(),
+      new PostgresUserRepository(databasePool),
+    );
+    const smokeSessionService = createSessionService(
+      Date.now,
+      new PostgresSessionRepository(databasePool),
+    );
+    const smokeApp = createApp(
+      createEventService(new PostgresEventRepository(databasePool)),
+      {
+        userService: smokeUserService,
+        sessionService: smokeSessionService,
+        trustedOrigin: origin,
+      },
+    );
+    const email = `smoke-${randomBytes(6).toString('hex')}@example.test`;
+    const registration = await request(smokeApp)
+      .post('/api/auth/register')
+      .set('Origin', origin)
+      .send({ email, displayName: 'Full Stack Smoke', password: 'a-secure-smoke-password' });
+    expect(registration.status).toBe(201);
+
+    const login = await request(smokeApp)
+      .post('/api/auth/login')
+      .set('Origin', origin)
+      .send({ email, password: 'a-secure-smoke-password' });
+    expect(login.status).toBe(200);
+    const setCookie = login.headers['set-cookie'];
+    const sessionCookie = Array.isArray(setCookie)
+      ? setCookie[0]?.split(';')[0]
+      : undefined;
+    if (sessionCookie === undefined) throw new Error('Login did not return a session cookie.');
+
+    const created = await request(smokeApp)
+      .post('/api/events')
+      .set('Cookie', sessionCookie)
+      .set('Origin', origin)
+      .set('Idempotency-Key', 'full-stack-smoke')
+      .send(validEvent);
+    expect(created.status).toBe(201);
+    const eventId: unknown = created.body.data.id;
+    if (typeof eventId !== 'number' || !Number.isSafeInteger(eventId)) {
+      throw new Error('Creation response did not contain a valid event ID.');
+    }
+    const id = eventId;
+
+    const edited = await request(smokeApp)
+      .patch(`/api/events/${id}`)
+      .set('Cookie', sessionCookie)
+      .set('Origin', origin)
+      .send({ name: 'Persistent Smoke Event Edited' });
+    expect(edited.status).toBe(200);
+    expect(edited.body.data.name).toBe('Persistent Smoke Event Edited');
+
+    const publicResponse = await request(smokeApp).get(`/api/events/${id}`);
+    expect(publicResponse.body.data).toEqual(edited.body.data);
+
+    const restartedPool = new Pool({
+      connectionString: databaseUrl,
+      options: `-c search_path=${schemaName}`,
+    });
+    try {
+      const restartedApp = createApp(
+        createEventService(new PostgresEventRepository(restartedPool)),
+        {
+          userService: createUserService(
+            () => new Date(),
+            new PostgresUserRepository(restartedPool),
+          ),
+          sessionService: createSessionService(
+            Date.now,
+            new PostgresSessionRepository(restartedPool),
+          ),
+          trustedOrigin: origin,
+        },
+      );
+      const persistedEvent = await request(restartedApp).get(`/api/events/${id}`);
+      const persistedDashboard = await request(restartedApp)
+        .get('/api/organizer/events')
+        .set('Cookie', sessionCookie);
+      expect(persistedEvent.body.data).toEqual(edited.body.data);
+      expect(persistedDashboard.body.data).toContainEqual(edited.body.data);
+    } finally {
+      await restartedPool.end();
+    }
   });
 
   it('makes a newly created event immediately retrievable', async () => {

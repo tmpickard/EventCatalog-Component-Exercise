@@ -7,13 +7,17 @@ The schema backs the Express event API when `EVENT_REPOSITORY=sql` or
 `DATABASE_URL` to enable persistent authentication, and configure
 `EVENT_STORAGE=postgres` or `EVENT_REPOSITORY` to persist events using that same
 database and `users` table. Apply
-`database/migrations/0002_persistent_sessions.sql` to add durable sessions.
+`database/migrations/0002_persistent_sessions.sql` to add durable sessions and
+`database/migrations/0003_event_creation_idempotency.sql` to add durable
+idempotency records to an existing database. New databases include both
+structures in `schema.sql`.
 
 ## Relationships
 
 ```text
 users (1) ──< (many) events
 users (1) ──< (many) event_registrations (many) >── (1) events
+users (1) ──< (many) event_creation_idempotency
 ```
 
 Each event has exactly one existing organizer. A user and an event can each
@@ -235,6 +239,17 @@ Assertions raise an error on failure, and transaction rollback prevents test
 data from persisting. Run it with
 `psql -v ON_ERROR_STOP=1 -d trainer_events_dev -f database/tests/queries.sql`;
 continue to run `database/tests/integrity.sql` as well.
+
+### Event creation idempotency
+
+The `event_creation_idempotency` primary key is `(organizer_id,
+idempotency_key)`. The row stores the normalized request hash and original
+creation response alongside a 24-hour expiry. The event and its idempotency
+response are committed in the same transaction. An equivalent retry replays
+that response; different input under the same organizer/key returns a
+conflict. Idempotency rows do not cascade from later event edits and do not
+replace event records. Expired rows can be removed when keys are reused or by
+periodically deleting records whose `expires_at` is in the past.sql` as well.
 
 `tests/registration_transactions.sql` verifies the registration function's
 success and failure outcomes, counter synchronization, rollback behavior,

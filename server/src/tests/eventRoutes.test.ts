@@ -93,6 +93,30 @@ describe('public event reads', () => {
   });
 });
 
+describe('organizer event reads', () => {
+  it('returns only events belonging to the authenticated session user', async () => {
+    const response = await request(app)
+      .get('/api/organizer/events')
+      .set('Cookie', aliceCookie);
+    assert.equal(response.status, 200);
+    assert.ok(response.body.data.length > 0);
+    assert.ok(response.body.data.every((event: Event) => event.organizerId === 'user_alice'));
+  });
+
+  it('rejects anonymous organizer event reads', async () => {
+    const response = await request(app).get('/api/organizer/events');
+    assert.equal(response.status, 401);
+  });
+
+  it('does not accept an organizer identity from the query string', async () => {
+    const response = await request(app)
+      .get('/api/organizer/events?organizerId=user_bob')
+      .set('Cookie', aliceCookie);
+    assert.equal(response.status, 200);
+    assert.ok(response.body.data.every((event: Event) => event.organizerId === 'user_alice'));
+  });
+});
+
 describe('event creation authentication', () => {
   it('rejects anonymous event creation without changing the collection', async () => {
     const before = (await request(app).get('/api/events')).body;
@@ -111,6 +135,47 @@ describe('event creation authentication', () => {
     assert.equal(response.body.data.id, 22);
     assert.equal(response.body.data.registered, 0);
     assert.equal(response.headers.location, '/api/events/22');
+  });
+
+  it('replays the original creation for an equivalent idempotent retry', async () => {
+    const first = await authenticatedPost().set('Idempotency-Key', 'retry-key').send(validNewEvent);
+    const retry = await authenticatedPost().set('Idempotency-Key', 'retry-key').send(validNewEvent);
+    assert.equal(first.status, 201);
+    assert.equal(retry.status, 201);
+    assert.deepEqual(retry.body.data, first.body.data);
+  });
+
+  it('rejects reuse of an idempotency key with different event data', async () => {
+    await authenticatedPost().set('Idempotency-Key', 'different-body').send(validNewEvent);
+    const retry = await authenticatedPost()
+      .set('Idempotency-Key', 'different-body')
+      .send({ ...validNewEvent, name: 'Different Event' });
+    assert.equal(retry.status, 409);
+    assert.equal(retry.body.error.code, 'IDEMPOTENCY_KEY_REUSED');
+  });
+
+  it('scopes idempotency keys to the authenticated organizer', async () => {
+    const alice = await authenticatedPost().set('Idempotency-Key', 'organizer-scope').send(validNewEvent);
+    const bob = await authenticatedPost(bobCookie)
+      .set('Idempotency-Key', 'organizer-scope')
+      .send(validNewEvent);
+    assert.equal(alice.status, 201);
+    assert.equal(bob.status, 201);
+    assert.notEqual(alice.body.data.id, bob.body.data.id);
+    assert.equal(bob.body.data.organizerId, 'user_bob');
+  });
+
+  it('creates at most one event for concurrent requests with the same key', async () => {
+    const responses = await Promise.all(
+      Array.from({ length: 5 }, () =>
+        authenticatedPost().set('Idempotency-Key', 'concurrent-key').send(validNewEvent),
+      ),
+    );
+    assert.ok(responses.every((response) => response.status === 201));
+    assert.ok(responses.every((response) => response.body.data.id === responses[0]?.body.data.id));
+    const events = (await request(app).get('/api/events')).body.data as Event[];
+    assert.equal(events.filter((event) => event.name === validNewEvent.name &&
+      event.id >= 22).length, 1);
   });
 
   it('does not consume an ID for rejected creation requests', async () => {

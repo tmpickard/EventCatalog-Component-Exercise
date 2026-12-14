@@ -5,7 +5,10 @@ import {
   date,
   foreignKey,
   integer,
+  index,
+  jsonb,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   unique,
@@ -118,5 +121,37 @@ export const eventRegistrations = pgTable(
       columns: [table.userId],
       foreignColumns: [users.id],
     }).onDelete('restrict'),
+  ],
+);
+
+export const eventCreationIdempotency = pgTable(
+  'event_creation_idempotency',
+  {
+    organizerId: uuid('organizer_id').notNull(),
+    idempotencyKey: varchar('idempotency_key', { length: 128 }).notNull(),
+    requestHash: char('request_hash', { length: 64 }).notNull(),
+    responseBody: jsonb('response_body'),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' })
+      .notNull()
+      .defaultNow(),
+    expiresAt: timestamp('expires_at', { withTimezone: true, mode: 'date' }).notNull(),
+  },
+  (table) => [
+    primaryKey({
+      name: 'event_creation_idempotency_pkey',
+      columns: [table.organizerId, table.idempotencyKey],
+    }),
+    index('event_creation_idempotency_expires_at_idx').on(table.expiresAt),
+    foreignKey({
+      name: 'event_creation_idempotency_organizer_id_fkey',
+      columns: [table.organizerId],
+      foreignColumns: [users.id],
+    }).onDelete('cascade'),
+    check('event_creation_idempotency_key_nonblank', sql`btrim(${table.idempotencyKey}) <> ''`),
+    check('event_creation_idempotency_hash_length', sql`length(${table.requestHash}) = 64`),
+    check(
+      'event_creation_idempotency_expiration_after_creation',
+      sql`${table.expiresAt} > ${table.createdAt}`,
+    ),
   ],
 );

@@ -1,5 +1,6 @@
 import express, { type ErrorRequestHandler } from 'express';
 import { createEventRoutes } from './routes/eventRoutes.js';
+import { createOrganizerRoutes } from './routes/organizerRoutes.js';
 import { createAuthRoutes } from './routes/authRoutes.js';
 import { createEventService } from './services/eventService.js';
 import type { EventService } from './services/eventService.js';
@@ -53,6 +54,7 @@ export function createApp(
 
   const sessionService = options.sessionService ?? createSessionService();
   app.use('/api/events', createEventRoutes(eventService, sessionService, trustedOrigins));
+  app.use('/api/organizer', createOrganizerRoutes(eventService, sessionService));
   app.use(
     '/api/auth',
     createAuthRoutes(

@@ -8,6 +8,7 @@ export type RepositoryReadResult<T> =
 
 export type CreateEventResult =
   | { status: 'created'; event: Event }
+  | { status: 'idempotency-conflict' }
   | { status: 'organizer-not-found' }
   | { status: RepositoryFailure };
 
@@ -33,6 +34,11 @@ export interface EventRepository {
     format?: EventFormat,
   ): Promise<RepositoryReadResult<readonly Event[]>>;
   create(input: NewEvent, organizerId: string): Promise<CreateEventResult>;
+  createIdempotent(
+    input: NewEvent,
+    organizerId: string,
+    idempotencyKey: string,
+  ): Promise<CreateEventResult>;
   update(id: number, organizerId: string, changes: EventChanges): Promise<UpdateEventResult>;
   delete(id: number, organizerId: string): Promise<DeleteEventResult>;
 }

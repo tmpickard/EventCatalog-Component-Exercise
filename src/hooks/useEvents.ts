@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, type ApiErrorKind } from '../api/apiClient';
-import { getEvents } from '../api/eventApi';
+import { getEvents, isApiEventData } from '../api/eventApi';
 import type { ApiEvent } from '../types/event';
 
 type EventsState =
@@ -57,6 +57,8 @@ export function getErrorMessage(kind: ApiErrorKind): string {
       return 'The event service returned an invalid response. Please try again.';
     case 'unauthorized':
       return 'Authentication is required.';
+    case 'forbidden':
+      return 'You do not have permission to perform this action.';
     case 'server':
       return 'The event service encountered an error. Please try again.';
     case 'cancelled':
@@ -112,6 +114,33 @@ export default function useEvents() {
 
     return () => controller.abort();
   }, [requestNumber]);
+
+  useEffect(() => {
+    const refreshAfterMutation = (event: Event) => {
+      requestIdRef.current += 1;
+      const confirmedEvent =
+        event instanceof CustomEvent && isApiEventData(event.detail)
+          ? event.detail
+          : undefined;
+      if (confirmedEvent !== undefined) {
+        setState((current) => {
+          if (current?.status !== 'success') return current;
+          const exists = current.events.some((item) => item.id === confirmedEvent.id);
+          return {
+            ...current,
+            events: exists
+              ? current.events.map((item) => item.id === confirmedEvent.id ? confirmedEvent : item)
+              : [...current.events, confirmedEvent],
+            refreshStatus: 'idle',
+            refreshError: undefined,
+          };
+        });
+      }
+      setRequestNumber((number) => number + 1);
+    };
+    window.addEventListener('events:mutated', refreshAfterMutation);
+    return () => window.removeEventListener('events:mutated', refreshAfterMutation);
+  }, []);
 
   const refresh = useCallback(() => {
     setRequestNumber((number) => number + 1);

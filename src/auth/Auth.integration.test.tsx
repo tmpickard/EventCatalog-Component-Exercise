@@ -21,6 +21,7 @@ const server = setupServer(
   http.get('*/api/auth/me', () =>
     HttpResponse.json({ error: { message: 'Authentication is required.' } }, { status: 401 }),
   ),
+  http.get('*/api/organizer/events', () => HttpResponse.json({ data: [] })),
 );
 
 beforeAll(() => server.listen());

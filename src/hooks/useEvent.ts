@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError } from '../api/apiClient';
-import { getEvent } from '../api/eventApi';
+import { getEvent, isApiEventData } from '../api/eventApi';
 import type { ApiEvent } from '../types/event';
 
 type EventState =
@@ -11,7 +11,13 @@ type UseEventState =
   | { status: 'invalid'; refresh: () => void }
   | { status: 'loading'; eventId: number; refresh: () => void }
   | { status: 'error'; eventId: number; error: ApiError; refresh: () => void }
-  | { status: 'success'; eventId: number; event: ApiEvent; refresh: () => void };
+  | {
+      status: 'success';
+      eventId: number;
+      event: ApiEvent;
+      refreshing: boolean;
+      refresh: () => void;
+    };
 
 function asApiError(error: unknown): ApiError {
   return error instanceof ApiError
@@ -63,19 +69,39 @@ export default function useEvent(eventId: number | null): UseEventState {
     setRequestNumber((number) => number + 1);
   }, []);
 
+  useEffect(() => {
+    const refreshAfterMutation = (mutationEvent: Event) => {
+      if (!(mutationEvent instanceof CustomEvent) || !isApiEventData(mutationEvent.detail) ||
+        mutationEvent.detail.id !== eventId) return;
+      requestIdRef.current += 1;
+      setState({
+        status: 'success',
+        eventId,
+        event: mutationEvent.detail,
+        requestNumber,
+      });
+    };
+    window.addEventListener('events:mutated', refreshAfterMutation);
+    return () => window.removeEventListener('events:mutated', refreshAfterMutation);
+  }, [eventId, requestNumber]);
+
   if (eventId === null) {
     return { status: 'invalid', refresh } as const;
   }
 
+
   if (
     state === null ||
-    state.eventId !== eventId ||
-    state.requestNumber !== requestNumber
+    state.eventId !== eventId
   ) {
     return { status: 'loading', eventId, refresh } as const;
   }
 
+  if (state.status === 'success' && state.requestNumber !== requestNumber) {
+    return { status: 'success', eventId, event: state.event, refreshing: true, refresh } as const;
+  }
+
   return state.status === 'success'
-    ? { status: 'success', eventId, event: state.event, refresh }
+    ? { status: 'success', eventId, event: state.event, refreshing: false, refresh }
     : { status: 'error', eventId, error: state.error, refresh };
 }
