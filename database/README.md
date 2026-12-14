@@ -1,7 +1,9 @@
 # Database design
 
-The schema backs the Express event API when `EVENT_STORAGE=postgres` and
-`DATABASE_URL` are configured. The backend's default runtime remains in-memory,
+The schema backs the Express event API when `EVENT_REPOSITORY=sql` or
+`EVENT_REPOSITORY=drizzle` and `DATABASE_URL` are configured. The legacy
+`EVENT_STORAGE=postgres` setting continues to select the SQL repository when
+`EVENT_REPOSITORY` is unset. The backend's default runtime remains in-memory,
 and authentication persistence is intentionally not migrated yet.
 
 ## Relationships
