@@ -33,7 +33,14 @@ const portlandTournament: Event = {
   organizerId,
 };
 const events = [seattleLeague, portlandTournament];
-const server = setupServer();
+const server = setupServer(
+  http.get('*/api/auth/me', () =>
+    HttpResponse.json(
+      { error: { code: 'AUTHENTICATION_REQUIRED', message: 'Authentication is required.' } },
+      { status: 401 },
+    ),
+  ),
+);
 
 beforeAll(() => server.listen());
 afterEach(() => {
@@ -388,6 +395,8 @@ describe('API-backed event catalog', () => {
     renderApp();
     const user = userEvent.setup();
     const retry = await screen.findByRole('button', { name: 'Retry loading events' });
+    await user.tab();
+    await user.tab();
     await user.tab();
     await user.tab();
     expect(retry).toHaveFocus();

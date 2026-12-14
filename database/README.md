@@ -3,8 +3,11 @@
 The schema backs the Express event API when `EVENT_REPOSITORY=sql` or
 `EVENT_REPOSITORY=drizzle` and `DATABASE_URL` are configured. The legacy
 `EVENT_STORAGE=postgres` setting continues to select the SQL repository when
-`EVENT_REPOSITORY` is unset. The backend's default runtime remains in-memory,
-and authentication persistence is intentionally not migrated yet.
+`EVENT_REPOSITORY` is unset. Event storage defaults to memory; configure
+`DATABASE_URL` to enable persistent authentication, and configure
+`EVENT_STORAGE=postgres` or `EVENT_REPOSITORY` to persist events using that same
+database and `users` table. Apply
+`database/migrations/0002_persistent_sessions.sql` to add durable sessions.
 
 ## Relationships
 
@@ -265,10 +268,11 @@ unique-constraint violation as a permanent business/data failure.
 The repository root README documents a PostgreSQL 17+ setup using a
 `trainer_events_owner` schema/database owner and a separate, non-owner
 `trainer_events_app` role. Create the empty `trainer_events_dev` database, then
-apply `schema.sql`, `transactions/register_for_event.sql`, and `seed.sql`,
-then run `tests/integrity.sql` and `tests/queries.sql` as documented here.
-No ORM, migration framework, Docker, or application database connection is
-introduced in this exercise.
+apply `schema.sql`, `migrations/0002_persistent_sessions.sql`,
+`transactions/register_for_event.sql`, and `seed.sql`, then run
+`tests/integrity.sql` and `tests/queries.sql` as documented here. The SQL
+migration is version-controlled; no migration runner or Docker setup is
+introduced.
 
 ## Index performance benchmark
 

@@ -8,7 +8,7 @@ import {
   readSessionCookie,
   SESSION_COOKIE_NAME,
 } from '../middleware/authentication.js';
-import { originNotAllowedError } from '../middleware/trustedOrigin.js';
+import { createTrustedOriginMiddleware, originNotAllowedError } from '../middleware/trustedOrigin.js';
 import { toPublicUser } from '../types/user.js';
 import {
   invalidAuthDataError,
@@ -32,7 +32,7 @@ const sessionRequiredError = {
 
 interface AuthRouteOptions {
   secureCookies: boolean;
-  trustedOrigin: string;
+  trustedOrigin: string | readonly string[];
 }
 
 export function createAuthRoutes(
@@ -42,8 +42,9 @@ export function createAuthRoutes(
 ): Router {
   const authRoutes = Router();
   const requireAuthentication = createAuthenticationMiddleware(sessionService);
+  const requireTrustedOrigin = createTrustedOriginMiddleware(options.trustedOrigin);
 
-  authRoutes.post('/register', async (request, response) => {
+  authRoutes.post('/register', requireTrustedOrigin, async (request, response) => {
     const input = validateRegistration(request.body);
     if (input === undefined) {
       response.status(400).json(invalidAuthDataError);
@@ -67,7 +68,7 @@ export function createAuthRoutes(
     }
   });
 
-  authRoutes.post('/login', async (request, response) => {
+  authRoutes.post('/login', requireTrustedOrigin, async (request, response) => {
     const credentials = validateLogin(request.body);
     if (credentials === undefined) {
       response.status(400).json(invalidAuthDataError);
@@ -80,7 +81,7 @@ export function createAuthRoutes(
       return;
     }
 
-    const session = sessionService.createSession(user.id);
+    const session = await sessionService.createSession(user.id);
     response.cookie(SESSION_COOKIE_NAME, session.id, {
       httpOnly: true,
       secure: options.secureCookies,
@@ -91,9 +92,9 @@ export function createAuthRoutes(
     response.json({ data: toPublicUser(user) });
   });
 
-  authRoutes.get('/me', requireAuthentication, (request, response) => {
+  authRoutes.get('/me', requireAuthentication, async (request, response) => {
     const userId = request.authenticatedUserId;
-    const user = userId === undefined ? undefined : userService.getById(userId);
+    const user = userId === undefined ? undefined : await userService.getById(userId);
     if (user === undefined) {
       response.status(401).json(sessionRequiredError);
       return;
@@ -102,15 +103,18 @@ export function createAuthRoutes(
     response.json({ data: toPublicUser(user) });
   });
 
-  authRoutes.post('/logout', (request, response) => {
+  authRoutes.post('/logout', async (request, response) => {
     const sessionId = readSessionCookie(request.headers.cookie);
-    const session = sessionId === undefined ? undefined : sessionService.getValidSession(sessionId);
+    const session = sessionId === undefined ? undefined : await sessionService.getValidSession(sessionId);
     if (session !== undefined) {
-      if (request.get('origin') !== options.trustedOrigin) {
+      const allowedOrigins = typeof options.trustedOrigin === 'string'
+        ? [options.trustedOrigin]
+        : options.trustedOrigin;
+      if (!allowedOrigins.includes(request.get('origin') ?? '')) {
         response.status(403).json(originNotAllowedError);
         return;
       }
-      sessionService.revokeSession(session.id);
+      await sessionService.revokeSession(session.id);
     }
 
     response.clearCookie(SESSION_COOKIE_NAME, {

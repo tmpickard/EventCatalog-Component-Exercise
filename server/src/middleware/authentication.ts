@@ -1,5 +1,6 @@
 import type { RequestHandler } from 'express';
 import type { SessionService } from '../services/sessionService.js';
+import type { Session } from '../types/session.js';
 
 export const SESSION_COOKIE_NAME = 'trainer_session';
 
@@ -24,9 +25,15 @@ export function readSessionCookie(cookieHeader: string | undefined): string | un
 export function createAuthenticationMiddleware(
   sessionService: SessionService,
 ): RequestHandler {
-  return (request, response, next) => {
+  return async (request, response, next) => {
     const sessionId = readSessionCookie(request.headers.cookie);
-    const session = sessionId === undefined ? undefined : sessionService.getValidSession(sessionId);
+    let session: Session | undefined;
+    try {
+      session = sessionId === undefined ? undefined : await sessionService.getValidSession(sessionId);
+    } catch (error) {
+      next(error);
+      return;
+    }
     if (session === undefined) {
       response.status(401).json({
         error: {

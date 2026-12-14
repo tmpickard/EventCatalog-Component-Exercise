@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import './App.css';
+import AuthProvider from './auth/AuthProvider';
+import useAuth from './auth/useAuth';
 import type { EventFormatFilter, EventStatusFilter } from './types/event';
 import EventCatalog from './components/EventCatalog';
 import EventDetails from './components/EventDetails';
@@ -13,6 +15,10 @@ import SearchAndSortControls from './components/SearchAndSortControls';
 import { filterEvents, sortEvents } from './domain/eventSelectors';
 import useCatalogPreferences from './hooks/useCatalogPreferences';
 import useEvents, { getErrorMessage } from './hooks/useEvents';
+import LoginForm from './components/LoginForm';
+import RegistrationForm from './components/RegistrationForm';
+import ProtectedRoute from './components/ProtectedRoute';
+import OrganizerDashboard from './pages/OrganizerDashboard';
 
 function getReturnFocusEventId(state: unknown): number | null {
   if (
@@ -172,8 +178,10 @@ function CatalogPage() {
   );
 }
 
-function App() {
+function AppRoutes() {
   const location = useLocation();
+  const { state, logout } = useAuth();
+  const [logoutError, setLogoutError] = useState('');
   const previousPathnameRef = useRef(location.pathname);
   const returnFocusEventId = getReturnFocusEventId(location.state);
 
@@ -195,7 +203,30 @@ function App() {
       <header className="app-header">
         <nav aria-label="Primary navigation">
           <Link to="/events">Event Catalog</Link>
+          {state.status === 'authenticated' ? (
+            <div className="authenticated-navigation">
+              <span>{state.user.displayName}</span>
+              <Link to="/organizer/dashboard">Organizer dashboard</Link>
+              <button
+                type="button"
+                onClick={() => {
+                  setLogoutError('');
+                  void logout().catch(() => {
+                    setLogoutError('Unable to log out. Please try again.');
+                  });
+                }}
+              >
+                Log out
+              </button>
+            </div>
+          ) : state.status === 'anonymous' ? (
+            <div className="public-auth-navigation">
+              <Link to="/login">Log in</Link>
+              <Link to="/register">Register</Link>
+            </div>
+          ) : null}
         </nav>
+        {logoutError && <p className="auth-error" role="alert">{logoutError}</p>}
       </header>
 
       <main className="app-content">
@@ -203,10 +234,46 @@ function App() {
           <Route path="/" element={<Navigate to="/events" replace />} />
           <Route path="/events" element={<CatalogPage />} />
           <Route path="/events/:eventId" element={<EventDetails />} />
+          <Route
+            path="/login"
+            element={
+              state.status === 'authenticated'
+                ? <Navigate to="/organizer/dashboard" replace />
+                : state.status === 'initializing'
+                  ? <p role="status">Verifying your session...</p>
+                  : <LoginForm />
+            }
+          />
+          <Route
+            path="/register"
+            element={
+              state.status === 'authenticated'
+                ? <Navigate to="/organizer/dashboard" replace />
+                : state.status === 'initializing'
+                  ? <p role="status">Verifying your session...</p>
+                  : <RegistrationForm />
+            }
+          />
+          <Route
+            path="/organizer/dashboard"
+            element={
+              <ProtectedRoute>
+                <OrganizerDashboard />
+              </ProtectedRoute>
+            }
+          />
           <Route path="*" element={<Navigate to="/events" replace />} />
         </Routes>
       </main>
     </>
+  );
+}
+
+function App() {
+  return (
+    <AuthProvider>
+      <AppRoutes />
+    </AuthProvider>
   );
 }
 

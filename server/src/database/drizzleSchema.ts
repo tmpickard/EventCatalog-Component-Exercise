@@ -37,6 +37,27 @@ export const users = pgTable(
   ],
 );
 
+export const sessions = pgTable(
+  'sessions',
+  {
+    tokenHash: text('token_hash').primaryKey(),
+    userId: uuid('user_id').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' })
+      .notNull()
+      .defaultNow(),
+    expiresAt: timestamp('expires_at', { withTimezone: true, mode: 'date' }).notNull(),
+  },
+  (table) => [
+    foreignKey({
+      name: 'sessions_user_id_fkey',
+      columns: [table.userId],
+      foreignColumns: [users.id],
+    }).onDelete('cascade'),
+    check('sessions_token_hash_nonblank', sql`btrim(${table.tokenHash}) <> ''`),
+    check('sessions_expiration_after_creation', sql`${table.expiresAt} > ${table.createdAt}`),
+  ],
+);
+
 export const events = pgTable(
   'events',
   {

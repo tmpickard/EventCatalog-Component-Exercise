@@ -24,12 +24,12 @@ let bobCookie: string;
 let expiredCookie: string;
 let app: ReturnType<typeof createApp>;
 
-function resetApp(): void {
+async function resetApp(): Promise<void> {
   now = Date.parse('2026-11-03T16:00:00.000Z');
   sessionService = createSessionService(() => now);
-  aliceCookie = `trainer_session=${sessionService.createSession('user_alice').id}`;
-  bobCookie = `trainer_session=${sessionService.createSession('user_bob').id}`;
-  expiredCookie = `trainer_session=${sessionService.createSession('user_alice').id}`;
+  aliceCookie = `trainer_session=${(await sessionService.createSession('user_alice')).id}`;
+  bobCookie = `trainer_session=${(await sessionService.createSession('user_bob')).id}`;
+  expiredCookie = `trainer_session=${(await sessionService.createSession('user_alice')).id}`;
   app = createApp(createEventService(), { sessionService, trustedOrigin });
 }
 
@@ -52,7 +52,7 @@ function assertEvent(value: unknown): asserts value is Event {
   assert.match(event.organizerId, /^user_[A-Za-z0-9_-]+$/);
 }
 
-beforeEach(resetApp);
+beforeEach(async () => resetApp());
 
 describe('public event reads', () => {
   it('allows anonymous users to retrieve the event collection', async () => {

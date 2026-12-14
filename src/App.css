@@ -206,6 +206,82 @@ h1:focus {
   outline-offset: 3px;
 }
 
+.app-header nav {
+  align-items: center;
+  justify-content: space-between;
+}
+
+.authenticated-navigation,
+.public-auth-navigation {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.authenticated-navigation button,
+.auth-page button {
+  padding: 0.65rem 1rem;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.auth-page {
+  max-width: 32rem;
+  margin: 0 auto;
+  text-align: left;
+}
+
+.auth-page h1 {
+  text-align: center;
+}
+
+.auth-page form {
+  display: grid;
+  gap: 1rem;
+}
+
+.auth-field {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.auth-field input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0.7rem;
+  font: inherit;
+}
+
+.auth-page > p {
+  margin-top: 1rem;
+}
+
+.auth-error {
+  color: #9b1c1c;
+  font-weight: 600;
+}
+
+.auth-page .auth-error {
+  margin: 0;
+}
+
+.app-header > .auth-error {
+  padding: 0 1.5rem 0.75rem;
+}
+
+@media (max-width: 600px) {
+  .app-header nav {
+    align-items: flex-start;
+  }
+
+  .authenticated-navigation,
+  .public-auth-navigation {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+}
+
 .app-content {
   padding: 1.5rem;
 }

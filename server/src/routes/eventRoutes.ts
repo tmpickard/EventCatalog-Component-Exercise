@@ -68,7 +68,7 @@ function sendEventNotFound(response: Response): void {
 export function createEventRoutes(
   eventService: EventService,
   sessionService: SessionService,
-  trustedOrigin: string,
+  trustedOrigin: string | readonly string[],
 ): Router {
   const eventRoutes = Router();
   const requireAuthentication = createAuthenticationMiddleware(sessionService);
