@@ -1,6 +1,6 @@
 # Event Catalog React Exercise
 
-This project is a growing React.js exercise designed to demonstrate practical front-end development skills in a way that translates cleanly into resume experience. It focuses on component-driven UI design, state management, filtering logic, and user interactions that mirror many real-world dashboard and catalog applications.
+This project demonstrates a React event catalog backed by an Express REST API and PostgreSQL. It focuses on reusable component design, typed API communication, asynchronous request lifecycle handling, filtering, and route-based event details.
 
 The purpose of this repository is to serve as a learning project that can evolve over time into a stronger portfolio artifact. Each feature is intentionally structured to show thoughtful React patterns, reusable components, and a clear path for continued expansion.
 
@@ -13,27 +13,27 @@ This exercise is ideal for resume-building because it showcases:
 - Reusable UI patterns
 - Client-side filtering and summary logic
 - Route-based navigation between views
-- Dynamic creation of new records
-- A realistic product workflow for event management
+- Database-backed event records
+- Accessible loading, refresh, empty, and error states
 
 These are all common skills employers look for in front-end developers and can be described clearly in interviews and portfolio narratives.
 
 ## Project overview
 
-The application simulates an event management dashboard where users can:
+The application provides an event management dashboard where users can:
 
 - View a list of events
 - See each event's key details
 - Filter events by status and type
 - Review summary metrics for the currently visible dataset
-- Navigate between a dashboard view and a create-event view
-- Add a new event directly to the catalog
+- Navigate directly to event details
+- Search, filter, and sort records retrieved from the backend
 
 This gives the project a realistic product feel while remaining small enough to learn from and iterate on quickly.
 
 ## Unit tests
 
-Run the unit tests in watch mode while developing:
+Run the frontend tests in watch mode while developing:
 
 ```bash
 npm run test
@@ -45,11 +45,38 @@ Run the complete test suite once and exit with a success or failure status:
 npm run test:run
 ```
 
-Vitest runs the TypeScript tests directly in Node; it does not start the React app, open a browser, or make HTTP requests. The current suite covers event reducer transitions and immutability, form and runtime event validation, and event format filtering, search, and chronological sorting. Tests use small deterministic fixtures.
+Vitest, React Testing Library, and Mock Service Worker test the real API parsing and React request lifecycle without requiring a running backend. Run `npm run test:run` for the one-shot test suite.
 
 ## Backend API
 
-The independent Node.js/Express backend is in `server/`; it does not import React application state.
+The Node.js/Express backend is in `server/`; it does not import React application state. Vite forwards `/api` requests to `http://localhost:3001` by default. Override the development proxy target with `API_PROXY_TARGET`. For a separately hosted API, set `VITE_API_BASE_URL` to its origin and configure that server to allow the frontend origin; the local backend uses the Vite proxy and does not require CORS.
+
+### Start the PostgreSQL-backed application
+
+After creating and seeding the local PostgreSQL database using the instructions
+below, use three terminals from the repository root:
+
+```powershell
+# Terminal 1: API, using the existing PostgreSQL repository
+$env:EVENT_REPOSITORY = 'sql'
+$env:DATABASE_URL = 'postgresql://trainer_events_app@localhost:5432/trainer_events_dev'
+npm --prefix server run dev
+```
+
+```powershell
+# Terminal 2: Vite frontend (proxies /api to localhost:3001)
+npm run dev
+```
+
+```powershell
+# Terminal 3: automated frontend tests (MSW; no backend or database required)
+npm run test:run
+```
+
+The backend defaults to in-memory storage if `EVENT_REPOSITORY` is not set.
+Use PostgreSQL mode for persistent catalog data. The API reads the event
+collection on initial catalog navigation and again when the user chooses
+**Refresh events**.
 
 ### Setup and commands
 
@@ -222,7 +249,7 @@ npm run test:e2e
 
 Playwright automatically starts the Vite development server and runs the TypeScript tests in Chromium, Firefox, and WebKit. Install the browser binaries once on a new machine with `npx playwright install`. The suite reports each test's pass/fail result in the terminal; screenshots and traces are retained for failures in `test-results`.
 
-Every test intercepts the app's initial `/events.json` request and supplies the dedicated five-event dataset in `e2e/fixtures/events.ts`. The production JSON resource and the 500-event performance dataset are not used or modified. Playwright creates a fresh browser context for each test, so cookies, storage, and in-memory event changes are isolated; tests do not depend on execution order or external services.
+The Playwright browser suite uses deterministic API route fixtures. Frontend unit and integration tests use MSW and do not require a live API or PostgreSQL.
 
 To type-check the Playwright configuration and E2E tests independently, run `npm run typecheck:e2e`. The existing Vitest commands remain independent: they do not start a browser or development server.
 
@@ -235,24 +262,19 @@ To type-check the Playwright configuration and E2E tests independently, run `npm
 
 ### Filtering
 - Allows users to filter events by status
-- Allows users to filter events by format/type
+- Allows users to filter events by format and location
+- Searches and sorts the events retrieved from the API
 - Updates the visible list based on the current filters
 
-### Create event flow
-- Includes a form for creating a new event
-- Adds the new entry to the top of the list
-- Demonstrates controlled inputs and state updates in React
-
 ### Navigation
-- Uses React Router to move between views
-- Keeps the app feeling like a small multi-page interface without a backend
+- Uses React Router for catalog and independently retrieved event-detail pages
+- Supports direct links and browser refresh on event-detail URLs
 
 ## Accessibility
 
 - Navigation and event-detail actions use links; actions such as submitting a form, retrying a request, and resetting the catalog use buttons.
-- All event form controls have associated labels. Submitting invalid data displays field-specific errors, exposes each affected control's invalid state and error description to assistive technology, and moves focus to the first invalid control. Editing a value updates its error information.
-- Keyboard users can reach and operate links, buttons, search and filter controls, and form fields using standard browser keyboard interaction. Focus indicators remain visible; route changes move focus to the new page heading, and returning from event details restores focus to that event's details link when it is still displayed.
-- Page titles reflect the current route. Loading, request failures, catalog result counts, and successful create/edit operations are announced through concise live regions.
+- Keyboard users can reach and operate links, retry and refresh buttons, search, and filter controls. Focus indicators remain visible, and background refresh does not move focus.
+- Loading, refresh, request failures, and catalog result counts are announced through accessible live regions. Error states provide text descriptions rather than relying on color.
 
 Known limitations: announcements and keyboard focus have not been tested against every browser and screen reader combination. If the originating event is no longer displayed when returning from its details page, focus falls back to the catalog heading.
 
@@ -260,11 +282,11 @@ Known limitations: announcements and keyboard focus have not been tested against
 
 ### Dataset
 
-`public/events.json` is a checked-in, deterministic fixture containing 500 events: 167 League, 167 Tournament, and 166 Casual events across 29 locations and 495 dates. Capacity and registration counts vary, including zero-registration and full events. The JSON endpoint and runtime validation remain unchanged. To recreate the fixture, run `npm run generate:events`; the script preserves the original nine events and generates the remaining records without randomness or React-render-time generation.
+`public/events.json` and its generator remain as deterministic fixture resources for exercises and tests. The production React application does not request this file; its authoritative event data is returned by `/api/events` and `/api/events/:eventId`.
 
-### Profiling methodology and baseline
+### Historical profiling baseline
 
-Measurements were taken in the Vite development build with React Strict Mode, on the same browser session and 500-event fixture. Each action was repeated five times after the catalog was loaded; searches, filters, and sorts were alternated between comparable values. The initial render measurement starts after the loaded collection is handed to React, so it excludes the `/events.json` request and parsing time. Values below are React Profiler `actualDuration` in milliseconds; each median is calculated from the five listed runs.
+These measurements were taken before API integration with the 500-event fixture. They are historical and do not include API request or response parsing time; remeasure against a representative database response before using them as current performance claims.
 
 The integrated browser did not expose the React DevTools Profiler panel. For reproducibility, temporary React `<Profiler>` boundaries around the application and cards collected render durations, and a temporary development-only counter confirmed `EventCard` function invocations. That instrumentation was removed after profiling. The React Profiler API does not report a separate commit-duration measurement, so these results describe render work, not a DevTools commit-phase breakdown.
 
@@ -278,14 +300,7 @@ The integrated browser did not expose the React DevTools Profiler panel. For rep
 | Catalog → details | 2.1, 1.6, 0.8, 0.9, 0.5 | 0.9 | The details view is small compared with the catalog. |
 | Details → catalog | 194.9, 111.5, 93.4, 81.8, 85.6 | 93.4 | Returning remounted all 500 cards. |
 
-### Findings and decisions
-
-- `DashboardPage` derives its visible events from the reducer-owned `events` array, status, format, search query, and sort option. The React Compiler is enabled in `vite.config.js`; inspection of its development output showed that it already caches this derivation against those inputs. No explicit `useMemo` or duplicate visible-events state was added. Events, query, selected format, status, and sort changes invalidate the cached result; unrelated component updates can reuse it.
-- Sorting was the avoidable cost: 500 cards re-ran even though each card's `event` reference and `density` value were unchanged. `EventCard` now uses `memo`. It has no callback props, and the reducer replaces only the edited event object, so a changed event still invalidates the memo while unchanged event references remain eligible to bail out.
-- With the same sort interaction and five-run method, the memoized build's median `actualDuration` was 42.9 ms (runs: 99.8, 46.4, 23.6, 42.9, 25.3 ms), about 32% below the 63.1 ms baseline. A temporary invocation counter recorded 500 card function calls per sort before memoization (1,000 in development Strict Mode's double render) and zero after memoization. This confirms the card function was skipped; profiler boundaries themselves can still report wrapper commits.
-- Filtering and search necessarily mount cards newly entering the visible result set, and route navigation back to the catalog remounts the catalog because the route is replaced. `memo` does not avoid those mounts; keeping the catalog mounted solely to change this behavior was not justified by the measurements.
-- `EventSummary` still recalculates its totals when the visible collection changes. Sorting alone creates a new ordered collection, but the measured dominant avoidable work was rendering all cards; no extra summary cache was added.
-- This checkout does not contain an `EventProvider`, `useEvents`, or event-operation Context: `App` owns the typed reducer and passes event data and operations through route props. That existing single source of truth and reducer boundary were left intact. Consequently there is no provider-value identity to profile, and adding split contexts would introduce new architecture without evidence of a benefit.
+The current catalog keeps one server-retrieved collection in `useEvents`; search, filters, summary values, and sorting are derived during render rather than copied into additional event state. Sorting uses the event ID as a deterministic tie-breaker.
 
 ## Tech stack
 
@@ -303,14 +318,20 @@ src/
 ├── App.css
 ├── index.css
 ├── main.tsx
+├── api/
+│   ├── apiClient.ts
+│   └── eventApi.ts
+├── hooks/
+│   ├── useEvent.ts
+│   ├── useEvents.ts
+│   └── useCatalogPreferences.tsx
 ├── types/
 │   └── event.ts
 ├── assets/
 └── components/
-    ├── CreateEventForm.tsx
-    ├── EditEventForm.tsx
     ├── EventCard.tsx
     ├── EventCatalog.tsx
+    ├── EventDetails.tsx
     ├── EventFilter.tsx
     ├── EventSummary.tsx
     ├── SearchAndSortControls.tsx
@@ -323,31 +344,28 @@ src/
 
 ```bash
 npm install
+npm --prefix server install
 ```
 
-2. Start the local development server:
+2. Create and seed the PostgreSQL development database using the instructions in [PostgreSQL development database](#postgresql-development-database).
 
-```bash
-npm run dev
-```
+3. Start the PostgreSQL-backed API and Vite frontend using the three-terminal instructions in [Start the PostgreSQL-backed application](#start-the-postgresql-backed-application).
 
-3. Open the Vite local URL in your browser to view the application.
+4. Open the Vite local URL in your browser to view the application.
 
 ## Resume-ready project summary
 
 A strong resume description for this project could be:
 
-> Built a React-based event dashboard application to practice reusable component design, state-driven UI updates, filtering logic, and route-based navigation. The project simulates a real-world event management workflow and demonstrates strong front-end development fundamentals relevant to modern web applications.
+> Built a React event catalog that retrieves persistent PostgreSQL data through a typed Express API, with reusable request hooks, accessible asynchronous states, client-side filtering, and directly addressable event details.
 
 ## Possible future improvements
 
 This project is intentionally designed to grow. Future enhancements could include:
 
-- Search and sorting
-- Edit and delete event actions
-- Local storage persistence
-- API integration
-- UI testing
+- API-backed event creation and editing
+- Authentication integration
+- Server-side pagination and filtering
 - More advanced dashboard analytics
 
 ## Summary

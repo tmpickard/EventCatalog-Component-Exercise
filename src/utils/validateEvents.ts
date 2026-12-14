@@ -23,7 +23,7 @@ function validateEvent(value: unknown, index: number): Event {
     throw new Error(`Event at index ${index} is not an object.`);
   }
 
-  const { id, name, city, state, date, capacity, registered, format } = value;
+  const { id, name, city, state, date, capacity, registered, format, organizerId } = value;
   if (
     typeof id !== 'number' ||
     !Number.isSafeInteger(id) ||
@@ -43,12 +43,24 @@ function validateEvent(value: unknown, index: number): Event {
     !Number.isSafeInteger(registered) ||
     registered < 0 ||
     registered > capacity ||
-    !isEventFormat(format)
+    !isEventFormat(format) ||
+    ('organizerId' in value &&
+      (typeof organizerId !== 'string' || organizerId.trim() === ''))
   ) {
     throw new Error(`Event at index ${index} contains invalid data.`);
   }
 
-  return { id, name, city, state, date, capacity, registered, format };
+  return {
+    id,
+    name,
+    city,
+    state,
+    date,
+    capacity,
+    registered,
+    format,
+    ...(typeof organizerId === 'string' ? { organizerId } : {}),
+  };
 }
 
 export default function validateEvents(value: unknown): Event[] {

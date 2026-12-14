@@ -22,6 +22,7 @@ function EventCard({ event, density = 'compact' }: EventCardProps) {
         {event.city}, {event.state}
       </p>
       <p>{event.date}</p>
+      <p>Available spots: {event.capacity - event.registered}</p>
 
       {isCompact ? (
         <p>Status: {status}</p>
@@ -42,9 +43,6 @@ function EventCard({ event, density = 'compact' }: EventCardProps) {
           className="button-link"
         >
           View Details
-        </Link>
-        <Link to={`/edit/${event.id}`} className="button-link">
-          Edit Event
         </Link>
       </div>
     </article>

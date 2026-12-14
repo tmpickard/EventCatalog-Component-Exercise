@@ -9,6 +9,7 @@ interface EventFilters {
   status?: EventStatusFilter;
   type?: EventFormatFilter;
   search?: string;
+  location?: string;
 }
 
 export function getEventStatus(
@@ -87,6 +88,7 @@ export function filterEvents(
     status = 'all',
     type = 'all',
     search = '',
+    location = 'all',
   } = filters;
 
   const normalizedSearch = search.trim().toLowerCase();
@@ -103,8 +105,14 @@ export function filterEvents(
           return searchableText.includes(normalizedSearch);
         });
 
+  const filteredByLocation = location === 'all'
+    ? filteredBySearch
+    : filteredBySearch.filter(
+        (event) => `${event.city}, ${event.state}` === location,
+      );
+
   return filterEventType(
-    filterEventStatus(filteredBySearch, status),
+    filterEventStatus(filteredByLocation, status),
     type,
   );
 }
@@ -122,17 +130,25 @@ export function sortEvents(
 
   switch (normalizedSortOption) {
     case 'name-asc':
-      return sortedEvents.sort((a, b) => a.name.localeCompare(b.name));
+      return sortedEvents.sort(
+        (a, b) => a.name.localeCompare(b.name) || a.id - b.id,
+      );
     case 'name-desc':
-      return sortedEvents.sort((a, b) => b.name.localeCompare(a.name));
+      return sortedEvents.sort(
+        (a, b) => b.name.localeCompare(a.name) || a.id - b.id,
+      );
     case 'date-desc':
       return sortedEvents.sort(
-        (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime(),
+        (a, b) =>
+          new Date(b.date).getTime() - new Date(a.date).getTime() ||
+          a.id - b.id,
       );
     case 'date-asc':
     default:
       return sortedEvents.sort(
-        (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime(),
+        (a, b) =>
+          new Date(a.date).getTime() - new Date(b.date).getTime() ||
+          a.id - b.id,
       );
   }
 }
