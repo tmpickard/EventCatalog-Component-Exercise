@@ -71,6 +71,18 @@ describe('public event reads', () => {
     assert.deepEqual((await request(app).get('/health')).body, { status: 'ok' });
   });
 
+  it('keeps liveness independent from database readiness', async () => {
+    const unavailableApp = createApp(createEventService(), {
+      trustedOrigin,
+      readinessCheck: async () => {
+        throw new Error('database unavailable');
+      },
+    });
+
+    assert.deepEqual((await request(unavailableApp).get('/health/live')).body, { status: 'ok' });
+    assert.equal((await request(unavailableApp).get('/health/ready')).status, 503);
+  });
+
   it('filters by organizer and preserves format filtering', async () => {
     const response = await request(app).get('/api/events?organizerId=user_alice&format=League');
     assert.equal(response.status, 200);

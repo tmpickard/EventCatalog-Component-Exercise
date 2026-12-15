@@ -7,47 +7,53 @@ import { PostgresUserRepository } from './repositories/PostgresUserRepository.js
 import { PostgresSessionRepository } from './repositories/PostgresSessionRepository.js';
 import { createUserService } from './services/userService.js';
 import { createSessionService } from './services/sessionService.js';
+import { loadRuntimeConfig } from './config.js';
 
-const storageMode = process.env.EVENT_STORAGE ?? 'memory';
-if (storageMode !== 'memory' && storageMode !== 'postgres') {
-  throw new Error('EVENT_STORAGE must be either "memory" or "postgres".');
-}
-const repositoryMode = process.env.EVENT_REPOSITORY;
-if (repositoryMode !== undefined && repositoryMode !== 'sql' && repositoryMode !== 'drizzle') {
-  throw new Error('EVENT_REPOSITORY must be either "sql" or "drizzle".');
-}
-const databaseEnabled = storageMode === 'postgres' || repositoryMode !== undefined;
-const authDatabaseEnabled =
-  databaseEnabled || (process.env.DATABASE_URL !== undefined && process.env.DATABASE_URL.length > 0);
-const selectedRepository = repositoryMode ?? 'sql';
+const config = loadRuntimeConfig();
+const selectedRepository = config.repositoryMode ?? 'sql';
 
 let pool: Pool | undefined;
-if (authDatabaseEnabled) {
-  const connectionString = process.env.DATABASE_URL;
-  if (connectionString === undefined || connectionString.length === 0) {
-    throw new Error('DATABASE_URL must be configured when using PostgreSQL persistence.');
-  }
-  pool = new Pool({ connectionString });
+if (config.databaseUrl !== undefined) {
+  pool = new Pool({ connectionString: config.databaseUrl });
 }
 
+const sessionLifetimeMs = config.sessionTtlSeconds * 1000;
+const sessionService =
+  pool === undefined
+    ? createSessionService(Date.now, undefined, sessionLifetimeMs)
+    : createSessionService(
+        Date.now,
+        new PostgresSessionRepository(pool),
+        sessionLifetimeMs,
+      );
 const app = createApp(
-  databaseEnabled && pool !== undefined
+  config.databaseEnabled && pool !== undefined
     ? createEventService(
         selectedRepository === 'drizzle'
           ? new DrizzleEventRepository(pool)
           : new PostgresEventRepository(pool),
       )
     : createEventService(),
-  pool === undefined
-    ? {}
-    : {
-        userService: createUserService(() => new Date(), new PostgresUserRepository(pool)),
-        sessionService: createSessionService(Date.now, new PostgresSessionRepository(pool)),
-      },
+  {
+    ...(pool === undefined
+      ? {}
+      : {
+          userService: createUserService(() => new Date(), new PostgresUserRepository(pool)),
+        }),
+    sessionService,
+    sessionLifetimeMs,
+    ...(pool === undefined
+      ? {}
+      : {
+          readinessCheck: async () => {
+            await pool.query('SELECT 1');
+          },
+        }),
+  },
 );
-const port = Number(process.env.PORT ?? 3001);
+const port = config.port;
 const server = app.listen(port, () => {
-  const backend = databaseEnabled
+  const backend = config.databaseEnabled
     ? `${selectedRepository} PostgreSQL repository`
     : 'memory event storage';
   const authentication = pool === undefined ? 'memory authentication' : 'PostgreSQL authentication';

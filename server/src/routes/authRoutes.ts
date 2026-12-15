@@ -2,7 +2,6 @@ import { Router } from 'express';
 import type { UserService } from '../services/userService.js';
 import { DuplicateEmailError } from '../services/userService.js';
 import type { SessionService } from '../services/sessionService.js';
-import { SESSION_LIFETIME_MS } from '../services/sessionService.js';
 import {
   createAuthenticationMiddleware,
   readSessionCookie,
@@ -33,6 +32,7 @@ const sessionRequiredError = {
 interface AuthRouteOptions {
   secureCookies: boolean;
   trustedOrigin: string | readonly string[];
+  sessionLifetimeMs: number;
 }
 
 export function createAuthRoutes(
@@ -87,7 +87,7 @@ export function createAuthRoutes(
       secure: options.secureCookies,
       sameSite: 'strict',
       path: '/',
-      maxAge: SESSION_LIFETIME_MS,
+      maxAge: options.sessionLifetimeMs,
     });
     response.json({ data: toPublicUser(user) });
   });
