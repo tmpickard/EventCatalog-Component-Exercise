@@ -31,6 +31,113 @@ The application provides an event management dashboard where users can:
 
 This gives the project a realistic product feel while remaining small enough to learn from and iterate on quickly.
 
+## Docker Compose quick start
+
+The containerized stack requires Git, Docker, and Docker Compose. It does not
+require a host-installed Node.js or PostgreSQL.
+
+```bash
+cp .env.example .env
+# Edit .env and replace the example database credentials.
+docker compose up --build
+```
+
+Open `http://localhost:8080`. The frontend and `/api` requests share the same
+origin, so the HTTP-only session cookie continues to work. The database is
+internal to the Compose network and does not publish a host port.
+
+The Compose stack contains:
+
+- `frontend`: production React assets served by Nginx
+- `backend`: compiled Express/TypeScript API
+- `database`: PostgreSQL with a named `postgres_data` volume
+- `migrations`: a short-lived migration runner
+
+The migration runner applies `database/migrations/0001_initial_schema.sql`,
+`0002_persistent_sessions.sql`, and `0003_event_creation_idempotency.sql` in
+order. It records checksums in `schema_migrations`, recognizes previously
+applied migrations, and exits nonzero if a migration fails. The backend does
+not start until the migration service completes successfully.
+
+### Environment configuration
+
+Copy `.env.example` to `.env` before starting. Actual credentials belong only
+in `.env`, which is ignored by Git. `DATABASE_URL` must use the Compose service
+name `database`, not `localhost`, for container-to-container access.
+
+The supported variables are:
+
+| Variable | Purpose |
+| --- | --- |
+| `NODE_ENV` | `development` for local HTTP or `production` for HTTPS deployments |
+| `PORT` | Backend listener port inside the container |
+| `DATABASE_URL` | PostgreSQL connection string for the backend and migration runner |
+| `POSTGRES_DB` | Database name created by PostgreSQL |
+| `POSTGRES_USER` | PostgreSQL role |
+| `POSTGRES_PASSWORD` | PostgreSQL credential |
+| `SESSION_TTL_SECONDS` | Server-enforced session lifetime |
+| `APP_ORIGIN` | Exact trusted browser origin |
+| `LOG_LEVEL` | `debug`, `info`, `warn`, or `error` |
+| `FRONTEND_PORT` | Host port for the frontend |
+
+The local Compose configuration uses `NODE_ENV=development`,
+`APP_ORIGIN=http://localhost:8080`, and a non-Secure session cookie. A real
+production HTTPS deployment must set `NODE_ENV=production`,
+`APP_ORIGIN` to the exact HTTPS origin, and terminate TLS at a reverse proxy.
+The backend then emits Secure cookies.
+
+### Lifecycle and troubleshooting
+
+```bash
+docker compose ps                 # inspect service status
+docker compose logs               # all service logs
+docker compose logs backend       # one service
+docker compose restart backend    # restart the API
+docker compose stop               # stop containers without removing them
+docker compose down               # remove containers and the Compose network
+```
+
+If the backend is unhealthy, inspect `docker compose logs migrations` and
+`docker compose logs backend`. A migration failure prevents backend readiness.
+If configuration is rejected, verify `.env` and confirm `DATABASE_URL` uses
+the `database` service hostname. To confirm frontend routing, refresh a direct
+URL such as `/events/17`; Nginx serves `index.html` for client-side routes while
+proxying `/api` to the backend.
+
+### Development profile
+
+The default Compose configuration builds production-like static frontend assets
+and a compiled backend. To enable source mounts and hot reload:
+
+```bash
+docker compose -f compose.yaml -f compose.dev.yaml up --build
+```
+
+The development frontend is served by Vite at the same host URL, and its `/api`
+proxy reaches the backend service. The development backend runs `tsx watch`.
+
+### Database reset and tests
+
+Ordinary `docker compose stop` and `docker compose down` preserve the named
+database volume. To deliberately delete all application data and migration
+history:
+
+```bash
+docker compose down --volumes
+```
+
+Run frontend and backend unit tests in the development containers:
+
+```bash
+docker compose -f compose.yaml -f compose.dev.yaml run --rm frontend npm run test:run
+docker compose -f compose.yaml -f compose.dev.yaml run --rm backend npm test
+```
+
+PostgreSQL integration tests must use a disposable database whose name contains
+`_test`. They create temporary schemas and must not target the development
+volume. Set `EVENTS_TEST_DATABASE_URL` or `AUTH_TEST_DATABASE_URL` to that
+isolated database when invoking `npm run test:postgres`.
+
 ## Unit tests
 
 Run the frontend tests in watch mode while developing:
@@ -101,6 +208,8 @@ npm test
 | Method and path | Success response | Other status codes |
 | --- | --- | --- |
 | `GET /health` | `200` — `{ "status": "ok" }` | — |
+| `GET /health/live` | `200` — `{ "status": "ok" }` | — |
+| `GET /health/ready` | `200` when the process and database are ready | `503` when the database is unavailable |
 | `GET /api/events` | `200` — `{ "data": [Event, ...] }` | `400` for an unsupported `format`; `503`/`500` for persistence failures |
 | `GET /api/events?format=League\|Tournament\|Casual` | `200` — `{ "data": [Event, ...] }` containing matching events | `400` for an unsupported `format`; `503`/`500` for persistence failures |
 | `GET /api/events/:eventId` | `200` — `{ "data": Event }` | `400` for an invalid ID; `404` when no event exists; `503`/`500` for persistence failures |
@@ -119,11 +228,23 @@ Event creation accepts `name`, `city`, `state`, `date`, `capacity`, and `format`
 
 Organizer dashboard reads use the session identity rather than a client-supplied organizer ID. PostgreSQL installations created before idempotent event creation must apply `database/migrations/0003_event_creation_idempotency.sql`; new databases include the table in `database/schema.sql`. Idempotency keys are scoped to an organizer and retained for 24 hours. Expired records are removed when the key is reused; operators can periodically delete all rows whose `expires_at` has passed. A retained idempotency response does not replace or alter the event row, which remains the source of truth for current details. See [docs/adr-event-mutations.md](./docs/adr-event-mutations.md) for the synchronization and retry decision.
 
-Authentication uses independent in-memory user and session services; registration does not log in the new user. User identifiers are UUIDs so they can be used as PostgreSQL organizer identifiers. Passwords are hashed with Argon2id at 19 MiB memory, two iterations, and parallelism one (the Argon2 library's default variant is Argon2id). These exercise parameters should be benchmarked for production. Sessions use a 24-hour server-enforced lifetime and an HTTP-only, SameSite=Strict cookie. In development the cookie is not Secure; production requires `TRUSTED_ORIGIN` to be an HTTPS origin and enables Secure cookies. Authenticated logout requests require an exact matching `Origin`. Authentication remains in memory and does not persist across server restarts or multiple server processes.
+Authentication uses PostgreSQL persistence when `DATABASE_URL` is configured,
+including in the containerized stack; registration does not log in the new
+user. User identifiers are UUIDs so they can be used as PostgreSQL organizer
+identifiers. Passwords are hashed with Argon2id at 19 MiB memory, two
+iterations, and parallelism one (the Argon2 library's default variant is
+Argon2id). These exercise parameters should be benchmarked for production.
+Sessions use a configurable server-enforced lifetime and an HTTP-only,
+SameSite=Strict cookie. In development the cookie is not Secure; production
+requires `APP_ORIGIN` to be an HTTPS origin and enables Secure cookies.
+Authenticated logout requests require an exact matching `Origin`.
 
 The backend defaults to in-memory event storage. To select a PostgreSQL repository for all event reads, creation, updates, and deletion, configure `EVENT_REPOSITORY=sql` or `EVENT_REPOSITORY=drizzle`, together with `DATABASE_URL`, before starting the server. Both implementations use the existing `database/schema.sql` schema and the same event service. For backward compatibility, `EVENT_STORAGE=postgres` still selects the handwritten SQL repository when `EVENT_REPOSITORY` is unset. Apply the schema and grant the app role access to the event tables and identity sequences as described below. Neither implementation automatically applies migrations. Updates use transactions and lock the event row while checking its owner and current registration count, coordinating with the registration trigger. Delete requests are rejected with `409 EVENT_HAS_REGISTRATIONS` when an event has registrations, preserving participant records and foreign-key integrity.
 
-PostgreSQL mode does not migrate or persist authentication accounts. A registered in-memory user is not automatically a row in PostgreSQL `users`; creating an event for an identity absent from that table is rejected with `400 ORGANIZER_NOT_FOUND`. The database must contain the same UUID as the trusted session identity. This is a temporary limitation until authentication persistence is migrated.
+When `DATABASE_URL` is configured, authentication accounts and sessions are
+persisted in PostgreSQL. Creating an event for an identity absent from the
+`users` table is rejected with `400 ORGANIZER_NOT_FOUND`. The database must
+contain the same UUID as the trusted session identity.
 
 PostgreSQL mutation integration tests use a separate disposable database and isolate their objects in a temporary schema:
 

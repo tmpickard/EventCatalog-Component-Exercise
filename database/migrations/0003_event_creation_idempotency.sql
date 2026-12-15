@@ -1,5 +1,3 @@
-BEGIN;
-
 CREATE TABLE event_creation_idempotency (
     organizer_id UUID NOT NULL,
     idempotency_key VARCHAR(128) NOT NULL,
@@ -17,5 +15,3 @@ CREATE TABLE event_creation_idempotency (
 
 CREATE INDEX event_creation_idempotency_expires_at_idx
     ON event_creation_idempotency (expires_at);
-
-COMMIT;

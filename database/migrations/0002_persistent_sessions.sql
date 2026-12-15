@@ -1,5 +1,3 @@
-BEGIN;
-
 CREATE TABLE sessions (
     token_hash TEXT PRIMARY KEY,
     user_id UUID NOT NULL,
@@ -12,5 +10,3 @@ CREATE TABLE sessions (
 );
 
 CREATE INDEX sessions_expires_at_idx ON sessions (expires_at);
-
-COMMIT;

@@ -18,6 +18,7 @@ export function hashSessionToken(token: string): string {
 export function createSessionService(
   now: () => number = Date.now,
   repository: SessionRepository = new MemorySessionRepository(now),
+  lifetimeMs: number = SESSION_LIFETIME_MS,
 ): SessionService {
   return {
     async createSession(userId) {
@@ -26,7 +27,7 @@ export function createSessionService(
         id: randomBytes(32).toString('base64url'),
         userId,
         createdAt: new Date(createdAt).toISOString(),
-        expiresAt: new Date(createdAt + SESSION_LIFETIME_MS).toISOString(),
+        expiresAt: new Date(createdAt + lifetimeMs).toISOString(),
       };
       await repository.create(session, hashSessionToken(session.id));
       return session;

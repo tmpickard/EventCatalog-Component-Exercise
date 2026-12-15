@@ -4,7 +4,10 @@ import { createOrganizerRoutes } from './routes/organizerRoutes.js';
 import { createAuthRoutes } from './routes/authRoutes.js';
 import { createEventService } from './services/eventService.js';
 import type { EventService } from './services/eventService.js';
-import { createSessionService } from './services/sessionService.js';
+import {
+  createSessionService,
+  SESSION_LIFETIME_MS,
+} from './services/sessionService.js';
 import type { SessionService } from './services/sessionService.js';
 import { createUserService } from './services/userService.js';
 import type { UserService } from './services/userService.js';
@@ -16,6 +19,8 @@ export interface AppOptions {
   sessionService?: SessionService;
   trustedOrigin?: string | readonly string[];
   secureCookies?: boolean;
+  sessionLifetimeMs?: number;
+  readinessCheck?: () => Promise<void>;
 }
 
 export function createApp(
@@ -24,7 +29,8 @@ export function createApp(
 ) {
   const app = express();
   const isProduction = process.env.NODE_ENV === 'production';
-  const configuredOrigin = options.trustedOrigin ?? process.env.TRUSTED_ORIGIN;
+  const configuredOrigin =
+    options.trustedOrigin ?? process.env.APP_ORIGIN ?? process.env.TRUSTED_ORIGIN;
   const trustedOrigins =
     configuredOrigin !== undefined
       ? typeof configuredOrigin === 'string' ? [configuredOrigin] : configuredOrigin
@@ -52,6 +58,19 @@ export function createApp(
     response.json({ status: 'ok' });
   });
 
+  app.get('/health/live', (_request, response) => {
+    response.json({ status: 'ok' });
+  });
+
+  app.get('/health/ready', async (_request, response) => {
+    try {
+      await options.readinessCheck?.();
+      response.json({ status: 'ok' });
+    } catch {
+      response.status(503).json({ status: 'unready' });
+    }
+  });
+
   const sessionService = options.sessionService ?? createSessionService();
   app.use('/api/events', createEventRoutes(eventService, sessionService, trustedOrigins));
   app.use('/api/organizer', createOrganizerRoutes(eventService, sessionService));
@@ -60,7 +79,11 @@ export function createApp(
     createAuthRoutes(
       options.userService ?? createUserService(),
       sessionService,
-      { secureCookies, trustedOrigin: trustedOrigins },
+      {
+        secureCookies,
+        trustedOrigin: trustedOrigins,
+        sessionLifetimeMs: options.sessionLifetimeMs ?? SESSION_LIFETIME_MS,
+      },
     ),
   );
 
