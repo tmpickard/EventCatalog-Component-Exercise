@@ -2,6 +2,10 @@ FROM node:22.12.0-bookworm-slim AS build
 
 WORKDIR /app
 
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends python3 make g++ \
+  && rm -rf /var/lib/apt/lists/*
+
 COPY server/package*.json ./
 RUN npm ci
 
@@ -13,6 +17,10 @@ RUN npm prune --omit=dev
 FROM node:22.12.0-bookworm-slim AS development
 
 WORKDIR /app
+
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends python3 make g++ \
+  && rm -rf /var/lib/apt/lists/*
 
 COPY server/package*.json ./
 RUN npm ci
