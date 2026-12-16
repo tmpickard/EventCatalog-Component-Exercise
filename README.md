@@ -1,5 +1,7 @@
 # Event Catalog React Exercise
 
+[![Continuous Integration](https://github.com/tmpickard/EventCatalog-Component-Exercise/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/tmpickard/EventCatalog-Component-Exercise/actions/workflows/ci.yml)
+
 This project demonstrates a React event catalog backed by an Express REST API and PostgreSQL. It focuses on reusable component design, typed API communication, asynchronous request lifecycle handling, filtering, and route-based event details.
 
 The purpose of this repository is to serve as a learning project that can evolve over time into a stronger portfolio artifact. Each feature is intentionally structured to show thoughtful React patterns, reusable components, and a clear path for continued expansion.
@@ -41,6 +43,9 @@ cp .env.example .env
 # Edit .env and replace the example database credentials.
 docker compose up --build
 ```
+
+In another terminal, wait for migrations and run bounded container health,
+homepage, and frontend API-proxy checks with `node scripts/smoke-compose.mjs`.
 
 Open `http://localhost:8080`. The frontend and `/api` requests share the same
 origin, so the HTTP-only session cookie continues to work. The database is
@@ -153,6 +158,45 @@ npm run test:run
 ```
 
 Vitest, React Testing Library, and Mock Service Worker test the real API parsing and React request lifecycle without requiring a running backend. Run `npm run test:run` for the one-shot test suite.
+
+## CI validation commands
+
+The GitHub Actions workflow runs the same one-shot commands used locally. From
+the repository root:
+
+```bash
+npm ci
+npm run lint
+npm run typecheck
+npm run test:unit
+npm run test:integration
+npm run build
+```
+
+`test:unit` runs domain/state, organizer, and authentication component tests
+and creates a coverage report. `test:integration` runs the MSW HTTP simulation
+tests; neither command needs a backend or PostgreSQL. Browser tests run
+against the local Vite server by default:
+
+```bash
+npm run typecheck:e2e
+npx playwright install chromium
+npm run test:e2e
+```
+
+For backend validation, from `server/` run `npm ci`, `npm run lint`,
+`npm run typecheck`, `npm run test:unit`, and `npm run build`. PostgreSQL
+integration tests use the separate `npm run test:integration` command with
+`EVENTS_TEST_DATABASE_URL` and `AUTH_TEST_DATABASE_URL` set to a disposable
+database whose name includes `_test`.
+
+The `Continuous Integration` workflow also builds both production Docker
+images, starts a fresh Compose database, checks migrations and health/API
+proxying, and executes the real-browser organizer workflow. GitHub retains
+test reports, coverage, Playwright traces/screenshots, and Compose logs for
+seven days. To require these results before merging, a repository administrator
+must enable branch protection or a ruleset for `main` and require the four
+workflow jobs shown in [the CI decision record](./docs/adr-continuous-integration.md).
 
 ## Backend API
 
