@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { getConfirmedEventFromState } from '../api/eventApi';
 import useEvent from '../hooks/useEvent';
 import { getErrorMessage } from '../hooks/useEvents';
+import SupportReference from './SupportReference';
 
 function parseEventId(value: string | undefined): number | null {
   if (!value || !/^\d+$/.test(value)) {
@@ -79,6 +80,7 @@ function EventDetails() {
         </Link>
         <h1>{title}</h1>
         <p>{getErrorMessage(request.error.kind)}</p>
+        <SupportReference requestId={request.error.requestId} />
         {!notFound && (
           <button type="button" onClick={request.refresh}>
             Retry loading event

@@ -14,6 +14,8 @@ import type {
   UpdateEventResult,
 } from './EventRepository.js';
 import { createIdempotentEvent } from './idempotentEventCreation.js';
+import { log } from '../observability/logger.js';
+import { observeDatabaseOperation } from '../observability/databaseDiagnostics.js';
 
 interface DatabaseError extends Error {
   code?: string;
@@ -27,7 +29,52 @@ export class DrizzleEventRepository implements EventRepository {
     this.db = drizzle(pool, { schema });
   }
 
-  async findAll(format?: EventFormat): Promise<RepositoryReadResult<readonly Event[]>> {
+  findAll(format?: EventFormat): Promise<RepositoryReadResult<readonly Event[]>> {
+    return observeDatabaseOperation('event.findAll', () => this.findAllImpl(format));
+  }
+
+  findById(id: number): Promise<RepositoryReadResult<Event | undefined>> {
+    return observeDatabaseOperation('event.findById', () => this.findByIdImpl(id));
+  }
+
+  findByOrganizer(
+    organizerId: string,
+    format?: EventFormat,
+  ): Promise<RepositoryReadResult<readonly Event[]>> {
+    return observeDatabaseOperation('event.findByOrganizer', () =>
+      this.findByOrganizerImpl(organizerId, format),
+    );
+  }
+
+  create(input: NewEvent, organizerId: string): Promise<CreateEventResult> {
+    return observeDatabaseOperation('event.create', () => this.createImpl(input, organizerId));
+  }
+
+  update(
+    id: number,
+    organizerId: string,
+    changes: EventChanges,
+  ): Promise<UpdateEventResult> {
+    return observeDatabaseOperation('event.update', () =>
+      this.updateImpl(id, organizerId, changes),
+    );
+  }
+
+  delete(id: number, organizerId: string): Promise<DeleteEventResult> {
+    return observeDatabaseOperation('event.delete', () => this.deleteImpl(id, organizerId));
+  }
+
+  createIdempotent(
+    input: NewEvent,
+    organizerId: string,
+    idempotencyKey: string,
+  ): Promise<CreateEventResult> {
+    return observeDatabaseOperation('event.create', () =>
+      createIdempotentEvent(this.pool, input, organizerId, idempotencyKey),
+    );
+  }
+
+  private async findAllImpl(format?: EventFormat): Promise<RepositoryReadResult<readonly Event[]>> {
     try {
       const rows =
         format === undefined
@@ -43,7 +90,7 @@ export class DrizzleEventRepository implements EventRepository {
     }
   }
 
-  async findById(id: number): Promise<RepositoryReadResult<Event | undefined>> {
+  private async findByIdImpl(id: number): Promise<RepositoryReadResult<Event | undefined>> {
     try {
       const rows = await this.db
         .select()
@@ -56,7 +103,7 @@ export class DrizzleEventRepository implements EventRepository {
     }
   }
 
-  async findByOrganizer(
+  private async findByOrganizerImpl(
     organizerId: string,
     format?: EventFormat,
   ): Promise<RepositoryReadResult<readonly Event[]>> {
@@ -77,7 +124,7 @@ export class DrizzleEventRepository implements EventRepository {
     }
   }
 
-  async create(input: NewEvent, organizerId: string): Promise<CreateEventResult> {
+  private async createImpl(input: NewEvent, organizerId: string): Promise<CreateEventResult> {
     try {
       const rows = await this.db
         .insert(events)
@@ -99,22 +146,18 @@ export class DrizzleEventRepository implements EventRepository {
         (errorCode(error) === '23503' && errorConstraint(error) === 'events_organizer_id_fkey') ||
         errorCode(error) === '22P02'
       ) {
-        logDatabaseError('create', error);
+        logDatabaseError('create', error, true);
         return { status: 'organizer-not-found' };
       }
       return { status: logAndClassifyFailure('create', error) };
     }
   }
 
-  createIdempotent(
-    input: NewEvent,
+  private async updateImpl(
+    id: number,
     organizerId: string,
-    idempotencyKey: string,
-  ): Promise<CreateEventResult> {
-    return createIdempotentEvent(this.pool, input, organizerId, idempotencyKey);
-  }
-
-  async update(id: number, organizerId: string, changes: EventChanges): Promise<UpdateEventResult> {
+    changes: EventChanges,
+  ): Promise<UpdateEventResult> {
     try {
       return await this.db.transaction(async (tx) => {
         const eventId = toDatabaseId(id);
@@ -161,14 +204,14 @@ export class DrizzleEventRepository implements EventRepository {
         errorCode(error) === '23514' &&
         errorConstraint(error) === 'events_registered_within_capacity'
       ) {
-        logDatabaseError('update', error);
+        logDatabaseError('update', error, true);
         return { status: 'capacity-conflict' };
       }
       return { status: logAndClassifyFailure('update', error) };
     }
   }
 
-  async delete(id: number, organizerId: string): Promise<DeleteEventResult> {
+  private async deleteImpl(id: number, organizerId: string): Promise<DeleteEventResult> {
     try {
       return await this.db.transaction(async (tx) => {
         const eventId = toDatabaseId(id);
@@ -199,7 +242,7 @@ export class DrizzleEventRepository implements EventRepository {
         errorCode(error) === '23503' &&
         errorConstraint(error) === 'event_registrations_event_id_fkey'
       ) {
-        logDatabaseError('delete', error);
+        logDatabaseError('delete', error, true);
         return 'has-registrations';
       }
       return logAndClassifyFailure('delete', error);
@@ -288,18 +331,17 @@ function findDatabaseError(error: unknown, seen = new Set<object>()): DatabaseEr
   return 'cause' in error ? findDatabaseError(error.cause, seen) : undefined;
 }
 
-function logDatabaseError(operation: string, error: unknown): void {
+function logDatabaseError(operation: string, error: unknown, expected = false): void {
   const code = errorCode(error);
   const constraint = errorConstraint(error);
   const name = error instanceof Error ? error.name : 'UnknownError';
-  console.error('Event repository operation failed', {
-    operation,
-    errorName: /^[A-Za-z]+Error$/.test(name) ? name : 'DatabaseError',
-    sqlState: code !== undefined && /^[0-9A-Z]{5}$/.test(code) ? code : 'unavailable',
-    driverCode: code !== undefined && /^[A-Z0-9_]+$/.test(code) ? code : undefined,
-    constraint:
-      constraint !== undefined && /^[a-z0-9_]+$/.test(constraint) ? constraint : undefined,
-  });
+  log(expected ? 'info' : 'error', {
+    operation: `event.${operation}`,
+    errorCode: expected ? 'DATABASE_CONSTRAINT' : isUnavailable(error) ? 'DATABASE_UNAVAILABLE' : 'DATABASE_OPERATION_FAILED',
+    ...(code !== undefined && /^[0-9A-Z]{5}$/.test(code) ? { databaseCode: code } : {}),
+    ...(constraint !== undefined && /^[a-z0-9_]+$/.test(constraint) ? { constraint } : {}),
+    ...( /^[A-Za-z]+Error$/.test(name) ? { errorType: name } : {}),
+  }, expected ? 'Expected database constraint encountered' : 'Database operation failed');
 }
 
 function isUnavailable(error: unknown): boolean {

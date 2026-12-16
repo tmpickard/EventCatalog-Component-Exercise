@@ -1,3 +1,5 @@
+import { log } from '../observability/logger.js';
+
 export class DatabaseUnavailableError extends Error {
   constructor() {
     super('The database is temporarily unavailable.');
@@ -12,15 +14,18 @@ export class DatabaseOperationError extends Error {
   }
 }
 
-export function logDatabaseError(operation: string, error: unknown): void {
+export function logDatabaseError(operation: string, error: unknown, expected = false): void {
   const code = errorCode(error);
   const constraint = errorConstraint(error);
-  console.error('Authentication repository operation failed', {
+  log(expected ? 'info' : 'error', {
     operation,
-    errorName: error instanceof Error ? error.name : 'UnknownError',
-    sqlState: code !== undefined && /^[0-9A-Z]{5}$/.test(code) ? code : 'unavailable',
-    constraint: constraint !== undefined && /^[a-z0-9_]+$/.test(constraint) ? constraint : undefined,
-  });
+    errorCode: expected ? 'DATABASE_CONSTRAINT' : isUnavailable(error) ? 'DATABASE_UNAVAILABLE' : 'DATABASE_OPERATION_FAILED',
+    ...(code !== undefined && /^[0-9A-Z]{5}$/.test(code) ? { databaseCode: code } : {}),
+    ...(constraint !== undefined && /^[a-z0-9_]+$/.test(constraint) ? { constraint } : {}),
+    ...(error instanceof Error && /^[A-Za-z]+Error$/.test(error.name)
+      ? { errorType: error.name }
+      : {}),
+  }, expected ? 'Expected database constraint encountered' : 'Database operation failed');
 }
 
 export function throwDatabaseError(error: unknown): never {

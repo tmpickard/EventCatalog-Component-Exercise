@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ApiError } from '../api/apiClient';
 import useAuth from '../auth/useAuth';
+import SupportReference from './SupportReference';
 
 interface LoginLocationState {
   from?: unknown;
@@ -30,12 +31,14 @@ export default function LoginForm() {
   const [fieldError, setFieldError] = useState('');
   const [requestError, setRequestError] = useState('');
   const [pending, setPending] = useState(false);
+  const [supportRequestId, setSupportRequestId] = useState<string | undefined>();
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending) return;
     setFieldError('');
     setRequestError('');
+    setSupportRequestId(undefined);
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) || email.trim().length > 254) {
       setFieldError('Enter a valid email address.');
       return;
@@ -49,6 +52,9 @@ export default function LoginForm() {
       await login(email.trim(), password);
       navigate(safeInternalDestination(locationState?.from), { replace: true });
     } catch (requestError: unknown) {
+      setSupportRequestId(
+        requestError instanceof ApiError ? requestError.requestId : undefined,
+      );
       setRequestError(
         requestError instanceof ApiError && requestError.status === 401
           ? 'Invalid email or password.'
@@ -98,6 +104,7 @@ export default function LoginForm() {
         </div>
         {fieldError && <p id="login-field-error" className="auth-error" role="alert">{fieldError}</p>}
         {requestError && <p className="auth-error" role="alert">{requestError}</p>}
+        <SupportReference requestId={supportRequestId} />
         <button type="submit" disabled={pending}>
           {pending ? 'Logging in...' : 'Log in'}
         </button>

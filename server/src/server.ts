@@ -8,6 +8,7 @@ import { PostgresSessionRepository } from './repositories/PostgresSessionReposit
 import { createUserService } from './services/userService.js';
 import { createSessionService } from './services/sessionService.js';
 import { loadRuntimeConfig } from './config.js';
+import { log } from './observability/logger.js';
 
 const config = loadRuntimeConfig();
 const selectedRepository = config.repositoryMode ?? 'sql';
@@ -42,6 +43,7 @@ const app = createApp(
         }),
     sessionService,
     sessionLifetimeMs,
+    slowRequestThresholdMs: config.slowRequestThresholdMs,
     ...(pool === undefined
       ? {}
       : {
@@ -53,17 +55,38 @@ const app = createApp(
 );
 const port = config.port;
 const server = app.listen(port, () => {
-  const backend = config.databaseEnabled
-    ? `${selectedRepository} PostgreSQL repository`
-    : 'memory event storage';
-  const authentication = pool === undefined ? 'memory authentication' : 'PostgreSQL authentication';
-  console.log(`Event Catalog API listening on port ${port} (${backend}; ${authentication})`);
+  log('info', {
+    operation: 'application.startup',
+    port,
+    eventStorage: config.databaseEnabled ? 'postgres' : 'memory',
+    repository: config.databaseEnabled ? selectedRepository : 'memory',
+    authenticationStorage: pool === undefined ? 'memory' : 'postgres',
+  }, 'Event Catalog API started');
 });
 
+let shuttingDown = false;
 async function shutdown(): Promise<void> {
-  server.close(async () => {
-    await pool?.end();
-    process.exitCode = 0;
+  if (shuttingDown) return;
+  shuttingDown = true;
+  log('info', { operation: 'application.shutdown' }, 'Graceful shutdown started');
+  server.close(async (error) => {
+    if (error !== undefined) {
+      log('error', {
+        operation: 'application.shutdown',
+        errorCode: 'HTTP_SERVER_CLOSE_FAILED',
+      }, 'HTTP server failed to close cleanly');
+      process.exitCode = 1;
+    }
+    try {
+      await pool?.end();
+      log('info', { operation: 'application.shutdown' }, 'Graceful shutdown completed');
+    } catch {
+      log('error', {
+        operation: 'application.shutdown',
+        errorCode: 'DATABASE_POOL_CLOSE_FAILED',
+      }, 'Database pool failed to close cleanly');
+      process.exitCode = 1;
+    }
   });
 }
 

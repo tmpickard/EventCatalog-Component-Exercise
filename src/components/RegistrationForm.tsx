@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import useAuth from '../auth/useAuth';
+import { ApiError } from '../api/apiClient';
+import SupportReference from './SupportReference';
 
 export default function RegistrationForm() {
   const { register } = useAuth();
@@ -12,12 +14,14 @@ export default function RegistrationForm() {
   const [fieldError, setFieldError] = useState('');
   const [requestError, setRequestError] = useState('');
   const [pending, setPending] = useState(false);
+  const [supportRequestId, setSupportRequestId] = useState<string | undefined>();
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending) return;
     setFieldError('');
     setRequestError('');
+    setSupportRequestId(undefined);
     if (password !== confirmation) {
       setFieldError('Passwords do not match.');
       return;
@@ -40,6 +44,7 @@ export default function RegistrationForm() {
       await register(email.trim(), displayName.trim(), password);
       navigate('/login', { replace: true, state: { registrationComplete: true } });
     } catch (error: unknown) {
+      setSupportRequestId(error instanceof ApiError ? error.requestId : undefined);
       setRequestError(error instanceof Error ? error.message : 'Unable to register. Please try again.');
     } finally {
       setPending(false);
@@ -108,6 +113,7 @@ export default function RegistrationForm() {
         </div>
         {fieldError && <p id="registration-error" className="auth-error" role="alert">{fieldError}</p>}
         {requestError && <p className="auth-error" role="alert">{requestError}</p>}
+        <SupportReference requestId={supportRequestId} />
         <button type="submit" disabled={pending}>
           {pending ? 'Creating account...' : 'Create account'}
         </button>

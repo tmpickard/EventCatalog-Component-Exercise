@@ -12,7 +12,13 @@ import type { SessionService } from './services/sessionService.js';
 import { createUserService } from './services/userService.js';
 import type { UserService } from './services/userService.js';
 import { invalidEventDataError } from './validation/eventValidation.js';
-import { DatabaseUnavailableError } from './repositories/databaseErrors.js';
+import {
+  DatabaseOperationError,
+  DatabaseUnavailableError,
+} from './repositories/databaseErrors.js';
+import { log } from './observability/logger.js';
+import { applicationMetrics } from './observability/metrics.js';
+import { createRequestLoggingMiddleware } from './middleware/requestLoggingMiddleware.js';
 
 export interface AppOptions {
   userService?: UserService;
@@ -20,6 +26,7 @@ export interface AppOptions {
   trustedOrigin?: string | readonly string[];
   secureCookies?: boolean;
   sessionLifetimeMs?: number;
+  slowRequestThresholdMs?: number;
   readinessCheck?: () => Promise<void>;
 }
 
@@ -52,7 +59,14 @@ export function createApp(
     }
   }
 
+  app.use(createRequestLoggingMiddleware(options.slowRequestThresholdMs));
   app.use(express.json());
+
+  const metricsHandler = (_request: express.Request, response: express.Response) => {
+    response.json(applicationMetrics.snapshot());
+  };
+  app.get('/metrics', metricsHandler);
+  app.get('/api/metrics', metricsHandler);
 
   app.get('/health', (_request, response) => {
     response.json({ status: 'ok' });
@@ -67,6 +81,10 @@ export function createApp(
       await options.readinessCheck?.();
       response.json({ status: 'ok' });
     } catch {
+      log('warn', {
+        operation: 'health.readiness',
+        errorCode: 'DEPENDENCY_UNAVAILABLE',
+      }, 'Readiness check failed');
       response.status(503).json({ status: 'unready' });
     }
   });
@@ -98,10 +116,28 @@ export function createApp(
 
   const errorHandler: ErrorRequestHandler = (error: unknown, _request, response, _next) => {
     if (error instanceof DatabaseUnavailableError) {
+      log('error', {
+        operation: 'http.error',
+        errorCode: 'DATABASE_UNAVAILABLE',
+      }, 'Database dependency unavailable');
       response.status(503).json({
         error: {
           code: 'SERVICE_UNAVAILABLE',
           message: 'The authentication service is temporarily unavailable.',
+        },
+      });
+      return;
+    }
+
+    if (error instanceof DatabaseOperationError) {
+      log('error', {
+        operation: 'http.error',
+        errorCode: 'DATABASE_OPERATION_FAILED',
+      }, 'Database operation failed');
+      response.status(500).json({
+        error: {
+          code: 'INTERNAL_SERVER_ERROR',
+          message: 'An unexpected server error occurred.',
         },
       });
       return;
@@ -117,10 +153,13 @@ export function createApp(
       return;
     }
 
-    console.error(
-      'Unhandled HTTP request error:',
-      error instanceof Error ? error.name : 'Unknown error',
-    );
+    log('error', {
+      operation: 'http.error',
+      errorCode: 'INTERNAL_SERVER_ERROR',
+      errorType: error instanceof Error && /^[A-Za-z]+Error$/.test(error.name)
+        ? error.name
+        : 'UnknownError',
+    }, 'Unhandled HTTP request error');
     response.status(500).json({
       error: {
         code: 'INTERNAL_SERVER_ERROR',

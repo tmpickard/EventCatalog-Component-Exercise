@@ -8,6 +8,7 @@ import useEvent from '../hooks/useEvent';
 import { getErrorMessage } from '../hooks/useEvents';
 import useAuth from '../auth/useAuth';
 import type { CreateEventInput } from '../types/event';
+import SupportReference from '../components/SupportReference';
 
 function parseEventId(value: string | undefined): number | null {
   if (!value || !/^\d+$/.test(value)) return null;
@@ -47,6 +48,7 @@ export default function EditEventPage() {
   const navigate = useNavigate();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
+  const [supportRequestId, setSupportRequestId] = useState<string | undefined>();
 
   if (eventId === null) {
     return <section className="request-state"><h1>Invalid event</h1><p>The event address must contain a valid event identifier.</p></section>;
@@ -63,6 +65,7 @@ export default function EditEventPage() {
       <section className="request-state" role="alert">
         <h1>{notFound ? 'Event not found' : 'Unable to load event'}</h1>
         <p>{getErrorMessage(request.error.kind)}</p>
+        <SupportReference requestId={request.error.requestId} />
         {!notFound && <button type="button" onClick={request.refresh}>Retry loading event</button>}
       </section>
     );
@@ -100,12 +103,14 @@ export default function EditEventPage() {
 
     setIsSubmitting(true);
     setSubmitError('');
+    setSupportRequestId(undefined);
     try {
       const updated = await updateEvent(event.id, changes);
       notifyEventsMutated(updated);
       navigate(`/events/${event.id}`, { state: { confirmedEvent: updated } });
     } catch (error: unknown) {
       setSubmitError(getUpdateErrorMessage(error));
+      setSupportRequestId(error instanceof ApiError ? error.requestId : undefined);
       if (error instanceof ApiError && error.kind === 'conflict') request.refresh();
     } finally {
       setIsSubmitting(false);
@@ -119,6 +124,7 @@ export default function EditEventPage() {
       onSubmit={handleSubmit}
       isSubmitting={isSubmitting}
       submitError={submitError}
+      supportRequestId={supportRequestId}
       onCancel={() => navigate('/organizer/dashboard')}
     />
   );

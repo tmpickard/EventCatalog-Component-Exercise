@@ -13,12 +13,14 @@ import {
   type EventFormField,
   type EventFormErrors,
 } from '../domain/eventValidation';
+import SupportReference from './SupportReference';
 
 interface EventFormProps {
   mode: EventFormMode;
   onSubmit: (event: CreateEventInput) => Promise<void>;
   isSubmitting?: boolean;
   submitError?: string;
+  supportRequestId?: string;
   onCancel: () => void;
 }
 
@@ -42,6 +44,7 @@ export default function EventForm({
   onSubmit,
   isSubmitting = false,
   submitError,
+  supportRequestId,
   onCancel,
 }: EventFormProps) {
   const editingEvent = mode.type === 'edit' ? mode.event : undefined;
@@ -116,6 +119,7 @@ export default function EventForm({
           </p>
         )}
         {submitError && <p role="alert">{submitError}</p>}
+        <SupportReference requestId={supportRequestId} />
         {isSubmitting && <p role="status">Submitting event...</p>}
         <div className="form-field">
           <label htmlFor="event-name">Event name</label>
