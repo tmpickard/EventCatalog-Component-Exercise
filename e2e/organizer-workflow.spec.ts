@@ -24,7 +24,7 @@ test('organizer registers, creates and edits an event, then loses protected acce
 
   await page.getByRole('link', { name: 'Create event' }).click();
   await page.getByLabel('Event name').fill('Seattle Trainer League');
-  await page.getByLabel('City').fill('Seattle');
+  await page.getByRole('textbox', { name: 'City', exact: true }).fill('Seattle');
   await page.getByLabel('State').fill('WA');
   await page.getByLabel('Date').fill('2099-06-15');
   await page.getByLabel('Capacity').fill('20');
