@@ -44,8 +44,9 @@ cp .env.example .env
 docker compose up --build
 ```
 
-In another terminal, wait for migrations and run bounded container health,
-homepage, and frontend API-proxy checks with `node scripts/smoke-compose.mjs`.
+Compose waits for migrations to complete successfully before starting the
+backend. In another terminal, run bounded container health, homepage, and
+frontend API-proxy checks with `node scripts/smoke-compose.mjs`.
 
 Open `http://localhost:8080`. The frontend and `/api` requests share the same
 origin, so the HTTP-only session cookie continues to work. The database is

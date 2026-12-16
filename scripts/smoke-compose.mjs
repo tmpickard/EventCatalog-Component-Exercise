@@ -57,5 +57,4 @@ async function waitForStack() {
   throw new Error(`Compose stack did not become ready within ${timeoutMs / 1000}s: ${lastError}`);
 }
 
-execFileSync('docker', ['compose', 'wait', 'migrations'], { stdio: 'inherit', timeout: timeoutMs });
 await waitForStack();
