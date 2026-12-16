@@ -39,6 +39,60 @@ async function checkFrontend() {
   }
 }
 
+function getMigrationContainer() {
+  const output = execFileSync(
+    'docker',
+    ['compose', 'ps', '--all', '--format', 'json', 'migrations'],
+    { encoding: 'utf8', timeout: 5_000 },
+  );
+  const containers = output
+    .split(/\r?\n/)
+    .filter((line) => line.trim())
+    .map((line) => JSON.parse(line));
+  return containers.find((container) => container.Service === 'migrations');
+}
+
+function getMigrationLogs() {
+  try {
+    return execFileSync('docker', ['compose', 'logs', '--no-color', 'migrations'], {
+      encoding: 'utf8',
+      timeout: 10_000,
+    }).trim();
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    return `Unable to retrieve migration logs: ${detail}`;
+  }
+}
+
+async function waitForMigrations() {
+  const deadline = Date.now() + timeoutMs;
+  let lastState = 'container not found';
+
+  while (Date.now() < deadline) {
+    const container = getMigrationContainer();
+    if (container) {
+      lastState = container.State ?? 'unknown';
+      if (lastState === 'exited') {
+        if (container.ExitCode === 0 || container.ExitCode === '0') {
+          console.log('Compose migrations completed successfully.');
+          return;
+        }
+        throw new Error(
+          `Compose migrations failed with exit code ${container.ExitCode ?? 'unknown'}.\n${getMigrationLogs()}`,
+        );
+      }
+      if (lastState === 'dead') {
+        throw new Error(`Compose migrations container entered the dead state.\n${getMigrationLogs()}`);
+      }
+    }
+    await new Promise((resolve) => setTimeout(resolve, intervalMs));
+  }
+
+  throw new Error(
+    `Compose migrations did not complete within ${timeoutMs / 1000}s (last state: ${lastState}).\n${getMigrationLogs()}`,
+  );
+}
+
 async function waitForStack() {
   const deadline = Date.now() + timeoutMs;
   let lastError = 'Backend health checks have not passed.';
@@ -57,5 +111,5 @@ async function waitForStack() {
   throw new Error(`Compose stack did not become ready within ${timeoutMs / 1000}s: ${lastError}`);
 }
 
-execFileSync('docker', ['compose', 'wait', 'migrations'], { stdio: 'inherit', timeout: timeoutMs });
+await waitForMigrations();
 await waitForStack();
