@@ -32,7 +32,7 @@ test('organizer registers, creates and edits an event, then loses protected acce
   await page.getByRole('button', { name: 'Create Event' }).click();
   await expect(page.getByRole('heading', { name: 'Seattle Trainer League' })).toBeVisible();
 
-  await page.getByRole('link', { name: 'Event Catalog' }).click();
+  await page.getByRole('link', { name: 'Event Catalog', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Seattle Trainer League' })).toBeVisible();
   await page.getByRole('link', { name: 'Organizer dashboard' }).click();
   await page.getByRole('link', { name: 'Edit event' }).click();
