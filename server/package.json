@@ -6,9 +6,14 @@
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.test.json",
+    "lint": "oxlint src",
     "start": "node dist/server.js",
-    "test": "tsc --noEmit -p tsconfig.test.json && tsx --test src/tests/eventRoutes.test.ts src/tests/eventService.test.ts src/tests/authRoutes.test.ts src/tests/userService.test.ts src/tests/sessionService.test.ts",
-    "test:postgres": "vitest run src/tests/postgresAuth.test.ts src/tests/postgresEventRoutes.test.ts src/tests/eventRepositoryContract.test.ts"
+    "test": "npm run typecheck && npm run test:unit",
+    "test:unit": "tsx --test src/tests/eventRoutes.test.ts src/tests/eventService.test.ts src/tests/authRoutes.test.ts src/tests/userService.test.ts src/tests/sessionService.test.ts",
+    "test:integration": "vitest run src/tests/postgresAuth.test.ts src/tests/postgresEventRoutes.test.ts src/tests/eventRepositoryContract.test.ts --reporter=junit --outputFile=test-results/backend-integration.xml",
+    "test:postgres": "npm run test:integration",
+    "migrate": "node dist/migrate.js"
   },
   "dependencies": {
     "argon2": "^0.45.2",
@@ -21,6 +26,7 @@
     "@types/node": "^22.15.30",
     "@types/pg": "^8.15.5",
     "@types/supertest": "^6.0.3",
+    "oxlint": "^1.98.0",
     "supertest": "^7.1.1",
     "tsx": "^4.19.4",
     "typescript": "^5.8.3",

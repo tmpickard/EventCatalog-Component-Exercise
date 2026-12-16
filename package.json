@@ -10,9 +10,11 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest",
     "test:run": "vitest run",
+    "test:unit": "vitest run src/domain src/state src/OrganizerMutations.test.tsx src/auth/Auth.integration.test.tsx --coverage --reporter=junit --outputFile=test-results/frontend-unit.xml",
+    "test:integration": "vitest run src/App.api.test.tsx --reporter=junit --outputFile=test-results/frontend-integration.xml",
     "test:e2e": "playwright test",
     "typecheck:e2e": "tsc --noEmit -p tsconfig.e2e.json",
-    "lint": "oxlint",
+    "lint": "oxlint src e2e",
     "preview": "vite preview"
   },
   "dependencies": {
@@ -32,6 +34,7 @@
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.7",
     "@vitejs/plugin-react": "^6.1.1",
+    "@vitest/coverage-v8": "^5.1.2",
     "babel-plugin-react-compiler": "^1.0.0",
     "jsdom": "^31.3.0",
     "msw": "^3.0.10",

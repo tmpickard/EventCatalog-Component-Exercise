@@ -1,0 +1,250 @@
+name: Continuous Integration
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  frontend:
+    name: Frontend validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.12.0
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Run configured frontend lint checks (oxlint)
+        run: npm run lint
+
+      - name: Type-check frontend
+        run: npm run typecheck
+
+      - name: Run domain and component tests with coverage
+        run: npm run test:unit
+
+      - name: Run MSW API simulation tests
+        run: npm run test:integration
+
+      - name: Build production frontend
+        run: npm run build
+
+      - name: Retain frontend reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-validation-reports
+          path: |
+            test-results/*.xml
+            coverage/lcov.info
+          if-no-files-found: warn
+          retention-days: 7
+
+  backend:
+    name: Backend validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.12.0
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Run backend lint checks
+        run: npm run lint
+
+      - name: Type-check backend and tests
+        run: npm run typecheck
+
+      - name: Run isolated service and route tests
+        run: |
+          mkdir -p test-results
+          npm run test:unit 2>&1 | tee test-results/backend-unit.log
+
+      - name: Build production backend
+        run: npm run build
+
+      - name: Retain backend reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-validation-reports
+          path: server/test-results/backend-unit.log
+          if-no-files-found: warn
+          retention-days: 7
+
+  postgres-integration:
+    name: PostgreSQL integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_DB: event_catalog_test
+          POSTGRES_USER: event_test
+          POSTGRES_PASSWORD: event_test_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U event_test -d event_catalog_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+          --health-start-period 5s
+    defaults:
+      run:
+        working-directory: server
+    env:
+      DATABASE_URL: postgresql://event_test:event_test_ci@127.0.0.1:5432/event_catalog_test
+      EVENTS_TEST_DATABASE_URL: postgresql://event_test:event_test_ci@127.0.0.1:5432/event_catalog_test
+      AUTH_TEST_DATABASE_URL: postgresql://event_test:event_test_ci@127.0.0.1:5432/event_catalog_test
+      MIGRATIONS_DIR: ../database/migrations
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.12.0
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Verify PostgreSQL readiness
+        run: |
+          for attempt in {1..30}; do
+            if pg_isready --host 127.0.0.1 --port 5432 --username event_test --dbname event_catalog_test; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "PostgreSQL did not become ready within 60 seconds."
+          exit 1
+
+      - name: Compile migration runner
+        run: npm run build
+
+      - name: Apply version-controlled migrations
+        run: |
+          mkdir -p test-results
+          npm run migrate 2>&1 | tee test-results/migrations.log
+
+      - name: Run persistent auth, ownership, repository, and constraint tests
+        run: |
+          npm run test:integration 2>&1 | tee test-results/postgres-integration.log
+
+      - name: Retain integration and migration diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: postgres-integration-reports
+          path: |
+            server/test-results/*.xml
+            server/test-results/*.log
+          if-no-files-found: warn
+          retention-days: 7
+
+  full-stack:
+    name: Full-stack Docker and Playwright
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      COMPOSE_PROJECT_NAME: event-catalog-ci
+      POSTGRES_DB: event_catalog_ci
+      POSTGRES_USER: event_ci
+      POSTGRES_PASSWORD: temporary_ci_password
+      DATABASE_URL: postgresql://event_ci:temporary_ci_password@database:5432/event_catalog_ci
+      APP_ORIGIN: http://127.0.0.1:8080
+      FRONTEND_PORT: 8080
+      FRONTEND_URL: http://127.0.0.1:8080
+      E2E_BASE_URL: http://127.0.0.1:8080
+      NODE_ENV: development
+      SESSION_TTL_SECONDS: 86400
+      LOG_LEVEL: info
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.12.0
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install locked frontend and browser-test dependencies
+        run: npm ci
+
+      - name: Install Chromium for Playwright
+        run: npx playwright install --with-deps chromium
+
+      - name: Type-check browser tests
+        run: npm run typecheck:e2e
+
+      - name: Build frontend and backend container images
+        run: docker compose build frontend backend
+
+      - name: Start fresh Compose application
+        run: docker compose up --detach
+
+      - name: Verify migrations, backend health, homepage, and API proxy
+        run: node scripts/smoke-compose.mjs
+
+      - name: Run real-browser organizer workflow
+        run: npm run test:e2e -- --project=chromium
+
+      - name: Collect container and migration logs
+        if: always()
+        run: |
+          mkdir -p test-results
+          docker compose logs --no-color > test-results/compose.log 2>&1 || true
+
+      - name: Stop Compose stack and remove test database
+        if: always()
+        run: docker compose down --volumes --remove-orphans
+
+      - name: Retain browser traces, screenshots, reports, and container logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: full-stack-diagnostics
+          path: |
+            playwright-report/
+            test-results/playwright/
+            test-results/compose.log
+          if-no-files-found: warn
+          retention-days: 7
