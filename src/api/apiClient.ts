@@ -15,6 +15,7 @@ export class ApiError extends Error {
     message: string,
     readonly kind: ApiErrorKind,
     readonly status?: number,
+    readonly requestId?: string,
   ) {
     super(message);
     this.name = 'ApiError';
@@ -58,6 +59,11 @@ async function requestJson(
   }
 
   if (!response.ok) {
+    const requestIdHeader = response.headers.get('X-Request-ID');
+    const supportRequestId =
+      requestIdHeader !== null && /^req-[0-9a-f-]{36}$/i.test(requestIdHeader)
+        ? requestIdHeader
+        : undefined;
     if (
       response.status === 401 &&
       !path.startsWith('/auth/login') &&
@@ -66,6 +72,23 @@ async function requestJson(
       typeof window !== 'undefined'
     ) {
       window.dispatchEvent(new Event('auth:unauthorized'));
+    }
+
+    if (response.status >= 500) {
+      if (response.status === 503) {
+        throw new ApiError(
+          'The service is temporarily unavailable. Please try again.',
+          'unavailable',
+          503,
+          supportRequestId,
+        );
+      }
+      throw new ApiError(
+        'The service encountered an error. Please try again.',
+        'server',
+        response.status,
+        supportRequestId,
+      );
     }
 
     let responseBody: unknown;
@@ -90,17 +113,11 @@ async function requestJson(
     if (response.status === 409) {
       throw new ApiError(message ?? 'The request conflicts with an existing resource.', 'conflict', 409);
     }
-    if (response.status === 503) {
-      throw new ApiError(
-        'The service is temporarily unavailable. Please try again.',
-        'unavailable',
-        503,
-      );
-    }
     throw new ApiError(
       'The service encountered an error. Please try again.',
       'server',
       response.status,
+      supportRequestId,
     );
   }
 

@@ -153,6 +153,26 @@ describe('API-backed event catalog', () => {
     renderApp();
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Unable to connect');
+    expect(screen.queryByText(/Support reference:/)).not.toBeInTheDocument();
+  });
+
+  it('shows a real backend support reference for an unexpected server failure', async () => {
+    const requestId = 'req-12345678-1234-4234-8234-123456789abc';
+    server.use(
+      http.get('*/api/events', () =>
+        HttpResponse.json(
+          { error: { code: 'INTERNAL_SERVER_ERROR', message: 'SQL connection password leaked' } },
+          { status: 500, headers: { 'X-Request-ID': requestId } },
+        ),
+      ),
+    );
+
+    renderApp();
+
+    expect(await screen.findByText(requestId)).toBeVisible();
+    expect(screen.getByText(/service encountered an error/i)).toBeVisible();
+    expect(screen.queryByText(/SQL connection password leaked/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Copy reference' })).toBeVisible();
   });
 
   it('6. retries a failed initial request and displays the successful response', async () => {

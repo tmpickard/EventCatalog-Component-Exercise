@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import useAuth from '../auth/useAuth';
 import { getErrorMessage } from '../hooks/useEvents';
 import useOrganizerEvents from '../hooks/useOrganizerEvents';
+import SupportReference from '../components/SupportReference';
 
 function OrganizerWelcome({
   displayName,
@@ -52,6 +53,7 @@ export default function OrganizerDashboard() {
         <section className="request-state" role="alert">
           <h2>Unable to load your events</h2>
           <p>{getErrorMessage(request.error.kind)}</p>
+          <SupportReference requestId={request.error.requestId} />
           <button type="button" onClick={request.refresh}>Retry loading your events</button>
         </section>
       </>
@@ -91,6 +93,7 @@ export default function OrganizerDashboard() {
         {request.refreshError && (
           <div role="alert">
             <p>{getErrorMessage(request.refreshError.kind)}</p>
+            <SupportReference requestId={request.refreshError.requestId} />
             <button type="button" onClick={request.refresh}>Retry refresh</button>
           </div>
         )}

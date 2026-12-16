@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { Pool } from 'pg';
+import { log } from './observability/logger.js';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (databaseUrl === undefined || databaseUrl.length === 0) {
@@ -23,6 +24,7 @@ try {
   const filenames = (await readdir(migrationsDirectory))
     .filter((filename) => /^[0-9]+_.+\.sql$/.test(filename))
     .sort();
+  let appliedCount = 0;
 
   for (const filename of filenames) {
     const sql = await readFile(resolve(migrationsDirectory, filename), 'utf8');
@@ -48,7 +50,11 @@ try {
         [filename, checksum],
       );
       await client.query('COMMIT');
-      console.log(`Applied migration ${filename}`);
+      appliedCount += 1;
+      log('info', {
+        operation: 'database.migration.completed',
+        migration: filename,
+      }, 'Database migration applied');
     } catch (error) {
       await client.query('ROLLBACK');
       throw error;
@@ -56,11 +62,21 @@ try {
       client.release();
     }
   }
+  log('info', {
+    operation: 'database.migrations.completed',
+    appliedCount,
+  }, 'Database migrations completed');
 } catch (error) {
-  console.error(
-    'Database migration failed:',
-    error instanceof Error ? error.message : 'Unknown error',
-  );
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error &&
+    typeof error.code === 'string' && /^[0-9A-Z]{5}$/.test(error.code)
+      ? error.code
+      : undefined;
+  log('error', {
+    operation: 'database.migration.failed',
+    errorCode: 'MIGRATION_FAILED',
+    ...(code === undefined ? {} : { databaseCode: code }),
+  }, 'Database migration failed');
   process.exitCode = 1;
 } finally {
   await pool.end();

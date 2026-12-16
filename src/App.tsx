@@ -21,6 +21,8 @@ import ProtectedRoute from './components/ProtectedRoute';
 import OrganizerDashboard from './pages/OrganizerDashboard';
 import CreateEventPage from './pages/CreateEventPage';
 import EditEventPage from './pages/EditEventPage';
+import SupportReference from './components/SupportReference';
+import { ApiError } from './api/apiClient';
 
 function getReturnFocusEventId(state: unknown): number | null {
   if (
@@ -75,6 +77,7 @@ function CatalogPage() {
         <h1 tabIndex={-1}>Unable to Load Events</h1>
         <section className="request-state" role="alert" aria-atomic="true">
           <p>{getErrorMessage(request.error.kind)}</p>
+          <SupportReference requestId={request.error.requestId} />
           <button type="button" onClick={request.refresh}>
             Retry loading events
           </button>
@@ -164,6 +167,7 @@ function CatalogPage() {
         {refreshStatus === 'error' && refreshError && (
           <div role="alert" className="request-state">
             <p>{getErrorMessage(refreshError.kind)}</p>
+            <SupportReference requestId={refreshError.requestId} />
             <button type="button" onClick={request.refresh}>
               Retry refresh
             </button>
@@ -184,6 +188,7 @@ function AppRoutes() {
   const location = useLocation();
   const { state, logout } = useAuth();
   const [logoutError, setLogoutError] = useState('');
+  const [logoutRequestId, setLogoutRequestId] = useState<string | undefined>();
   const previousPathnameRef = useRef(location.pathname);
   const returnFocusEventId = getReturnFocusEventId(location.state);
 
@@ -213,8 +218,12 @@ function AppRoutes() {
                 type="button"
                 onClick={() => {
                   setLogoutError('');
-                  void logout().catch(() => {
+                  setLogoutRequestId(undefined);
+                  void logout().catch((error: unknown) => {
                     setLogoutError('Unable to log out. Please try again.');
+                    setLogoutRequestId(
+                      error instanceof ApiError ? error.requestId : undefined,
+                    );
                   });
                 }}
               >
@@ -228,7 +237,12 @@ function AppRoutes() {
             </div>
           ) : null}
         </nav>
-        {logoutError && <p className="auth-error" role="alert">{logoutError}</p>}
+        {logoutError && (
+          <div className="auth-error" role="alert">
+            <p>{logoutError}</p>
+            <SupportReference requestId={logoutRequestId} />
+          </div>
+        )}
       </header>
 
       <main className="app-content">

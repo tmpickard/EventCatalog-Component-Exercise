@@ -4,6 +4,7 @@ export interface RuntimeConfig {
   databaseUrl?: string;
   appOrigin?: string;
   sessionTtlSeconds: number;
+  slowRequestThresholdMs: number;
   logLevel: 'debug' | 'info' | 'warn' | 'error';
   eventStorage: 'memory' | 'postgres';
   repositoryMode?: 'sql' | 'drizzle';
@@ -20,6 +21,10 @@ export function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env): Runtime
   const sessionTtlSeconds = parsePositiveInteger(
     env.SESSION_TTL_SECONDS ?? '86400',
     'SESSION_TTL_SECONDS',
+  );
+  const slowRequestThresholdMs = parseNonnegativeInteger(
+    env.SLOW_REQUEST_THRESHOLD_MS ?? '500',
+    'SLOW_REQUEST_THRESHOLD_MS',
   );
 
   const logLevel = env.LOG_LEVEL ?? 'info';
@@ -59,11 +64,23 @@ export function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env): Runtime
     ...(databaseUrl === undefined ? {} : { databaseUrl }),
     ...(appOrigin === undefined ? {} : { appOrigin }),
     sessionTtlSeconds,
+    slowRequestThresholdMs,
     logLevel: logLevel as RuntimeConfig['logLevel'],
     eventStorage,
     ...(repositoryMode === undefined ? {} : { repositoryMode }),
     databaseEnabled,
   };
+}
+
+function parseNonnegativeInteger(value: string, variableName: string): number {
+  if (!/^(0|[1-9][0-9]*)$/.test(value)) {
+    throw new Error(`${variableName} must be a nonnegative integer.`);
+  }
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed)) {
+    throw new Error(`${variableName} must be a safe integer.`);
+  }
+  return parsed;
 }
 
 function parsePositiveInteger(value: string, variableName: string): number {

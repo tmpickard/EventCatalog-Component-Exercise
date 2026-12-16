@@ -9,6 +9,8 @@ import type {
   UpdateEventResult,
 } from './EventRepository.js';
 import { createIdempotentEvent } from './idempotentEventCreation.js';
+import { observeDatabaseOperation } from '../observability/databaseDiagnostics.js';
+import { log } from '../observability/logger.js';
 
 interface DatabaseEventRow extends QueryResultRow {
   id: string;
@@ -51,7 +53,48 @@ const editableColumns: ReadonlyArray<[keyof EventChanges, string, string]> = [
 export class PostgresEventRepository implements EventRepository {
   constructor(private readonly pool: Pool) {}
 
-  async findAll(format?: EventFormat): Promise<RepositoryReadResult<readonly Event[]>> {
+  findAll(format?: EventFormat): Promise<RepositoryReadResult<readonly Event[]>> {
+    return observeDatabaseOperation('event.findAll', () => this.findAllImpl(format));
+  }
+
+  findById(id: number): Promise<RepositoryReadResult<Event | undefined>> {
+    return observeDatabaseOperation('event.findById', () => this.findByIdImpl(id));
+  }
+
+  findByOrganizer(
+    organizerId: string,
+    format?: EventFormat,
+  ): Promise<RepositoryReadResult<readonly Event[]>> {
+    return observeDatabaseOperation('event.findByOrganizer', () =>
+      this.findByOrganizerImpl(organizerId, format),
+    );
+  }
+
+  create(input: NewEvent, organizerId: string): Promise<CreateEventResult> {
+    return observeDatabaseOperation('event.create', () => this.createImpl(input, organizerId));
+  }
+
+  update(
+    id: number,
+    organizerId: string,
+    changes: EventChanges,
+  ): Promise<UpdateEventResult> {
+    return observeDatabaseOperation('event.update', () =>
+      this.updateImpl(id, organizerId, changes),
+    );
+  }
+
+  createIdempotent(
+    input: NewEvent,
+    organizerId: string,
+    idempotencyKey: string,
+  ): Promise<CreateEventResult> {
+    return observeDatabaseOperation('event.create', () =>
+      createIdempotentEvent(this.pool, input, organizerId, idempotencyKey),
+    );
+  }
+
+  private async findAllImpl(format?: EventFormat): Promise<RepositoryReadResult<readonly Event[]>> {
     try {
       const values: unknown[] = [];
       const filter = format === undefined ? '' : 'WHERE format = $1';
@@ -66,7 +109,7 @@ export class PostgresEventRepository implements EventRepository {
     }
   }
 
-  async findById(id: number): Promise<RepositoryReadResult<Event | undefined>> {
+  private async findByIdImpl(id: number): Promise<RepositoryReadResult<Event | undefined>> {
     try {
       const result = await this.pool.query<DatabaseEventRow>(
         `SELECT ${eventColumns} FROM events WHERE id = $1`,
@@ -78,7 +121,7 @@ export class PostgresEventRepository implements EventRepository {
     }
   }
 
-  async findByOrganizer(
+  private async findByOrganizerImpl(
     organizerId: string,
     format?: EventFormat,
   ): Promise<RepositoryReadResult<readonly Event[]>> {
@@ -100,7 +143,7 @@ export class PostgresEventRepository implements EventRepository {
     }
   }
 
-  async create(input: NewEvent, organizerId: string): Promise<CreateEventResult> {
+  private async createImpl(input: NewEvent, organizerId: string): Promise<CreateEventResult> {
     let client: PoolClient | undefined;
     try {
       client = await this.pool.connect();
@@ -135,7 +178,7 @@ export class PostgresEventRepository implements EventRepository {
         (code === '23503' && constraint === 'events_organizer_id_fkey') ||
         code === '22P02'
       ) {
-        logDatabaseError('create', error);
+        logDatabaseError('create', error, true);
         return { status: 'organizer-not-found' };
       }
       return { status: logAndClassifyFailure('create', error) };
@@ -144,15 +187,11 @@ export class PostgresEventRepository implements EventRepository {
     }
   }
 
-  createIdempotent(
-    input: NewEvent,
+  private async updateImpl(
+    id: number,
     organizerId: string,
-    idempotencyKey: string,
-  ): Promise<CreateEventResult> {
-    return createIdempotentEvent(this.pool, input, organizerId, idempotencyKey);
-  }
-
-  async update(id: number, organizerId: string, changes: EventChanges): Promise<UpdateEventResult> {
+    changes: EventChanges,
+  ): Promise<UpdateEventResult> {
     let client: PoolClient | undefined;
     try {
       client = await this.pool.connect();
@@ -213,7 +252,7 @@ export class PostgresEventRepository implements EventRepository {
         errorCode(error) === '23514' &&
         errorConstraint(error) === 'events_registered_within_capacity'
       ) {
-        logDatabaseError('update', error);
+        logDatabaseError('update', error, true);
         return { status: 'capacity-conflict' };
       }
       return { status: logAndClassifyFailure('update', error) };
@@ -257,7 +296,7 @@ export class PostgresEventRepository implements EventRepository {
       if (client !== undefined) await rollback(client, 'delete');
       const constraint = errorConstraint(error);
       if (errorCode(error) === '23503' && constraint === 'event_registrations_event_id_fkey') {
-        logDatabaseError('delete', error);
+        logDatabaseError('delete', error, true);
         return 'has-registrations';
       }
       return logAndClassifyFailure('delete', error);
@@ -303,18 +342,17 @@ function isDatabaseError(error: unknown): error is DatabaseError {
   return typeof error === 'object' && error !== null && 'code' in error;
 }
 
-function logDatabaseError(operation: string, error: unknown): void {
+function logDatabaseError(operation: string, error: unknown, expected = false): void {
   const code = errorCode(error);
   const constraint = errorConstraint(error);
   const name = error instanceof Error ? error.name : 'UnknownError';
-  console.error('Event repository operation failed', {
-    operation,
-    errorName: /^[A-Za-z]+Error$/.test(name) ? name : 'DatabaseError',
-    sqlState: code !== undefined && /^[0-9A-Z]{5}$/.test(code) ? code : 'unavailable',
-    driverCode: code !== undefined && /^[A-Z0-9_]+$/.test(code) ? code : undefined,
-    constraint:
-      constraint !== undefined && /^[a-z0-9_]+$/.test(constraint) ? constraint : undefined,
-  });
+  log(expected ? 'info' : 'error', {
+    operation: `event.${operation}`,
+    errorCode: expected ? 'DATABASE_CONSTRAINT' : isUnavailable(error) ? 'DATABASE_UNAVAILABLE' : 'DATABASE_OPERATION_FAILED',
+    ...(code !== undefined && /^[0-9A-Z]{5}$/.test(code) ? { databaseCode: code } : {}),
+    ...(constraint !== undefined && /^[a-z0-9_]+$/.test(constraint) ? { constraint } : {}),
+    ...( /^[A-Za-z]+Error$/.test(name) ? { errorType: name } : {}),
+  }, expected ? 'Expected database constraint encountered' : 'Database operation failed');
 }
 
 function isUnavailable(error: unknown): boolean {

@@ -29,12 +29,14 @@ export default function CreateEventPage() {
   const navigate = useNavigate();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
+  const [supportRequestId, setSupportRequestId] = useState<string | undefined>();
   const requestRef = useRef<string | null>(null);
 
   const handleSubmit = async (input: CreateEventInput) => {
     if (isSubmitting) return;
     setIsSubmitting(true);
     setSubmitError('');
+    setSupportRequestId(undefined);
     requestRef.current ??= crypto.randomUUID();
 
     try {
@@ -44,6 +46,7 @@ export default function CreateEventPage() {
       navigate(`/events/${created.id}`, { state: { confirmedEvent: created } });
     } catch (error: unknown) {
       setSubmitError(getCreationErrorMessage(error));
+      setSupportRequestId(error instanceof ApiError ? error.requestId : undefined);
     } finally {
       setIsSubmitting(false);
     }
@@ -55,6 +58,7 @@ export default function CreateEventPage() {
       onSubmit={handleSubmit}
       isSubmitting={isSubmitting}
       submitError={submitError}
+      supportRequestId={supportRequestId}
       onCancel={() => navigate('/organizer/dashboard')}
     />
   );

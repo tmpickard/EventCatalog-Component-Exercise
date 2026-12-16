@@ -195,6 +195,7 @@ jobs:
       NODE_ENV: development
       SESSION_TTL_SECONDS: 86400
       LOG_LEVEL: info
+      SLOW_REQUEST_THRESHOLD_MS: 500
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -231,7 +232,8 @@ jobs:
         if: always()
         run: |
           mkdir -p test-results
-          docker compose logs --no-color > test-results/compose.log 2>&1 || true
+          docker compose ps --all > test-results/compose-status.log 2>&1 || true
+          docker compose logs --no-color --timestamps backend migrations database > test-results/compose.log 2>&1 || true
 
       - name: Stop Compose stack and remove test database
         if: always()
@@ -246,5 +248,6 @@ jobs:
             playwright-report/
             test-results/playwright/
             test-results/compose.log
+            test-results/compose-status.log
           if-no-files-found: warn
           retention-days: 7

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { Pool, PoolClient, QueryResultRow } from 'pg';
 import { isEventFormat, type Event, type NewEvent } from '../types/event.js';
 import type { CreateEventResult } from './EventRepository.js';
+import { log } from '../observability/logger.js';
 
 interface DatabaseEventRow extends QueryResultRow {
   id: string;
@@ -172,10 +173,16 @@ export async function createIdempotentEvent(
     if (code === '23503' && constraint === 'events_organizer_id_fkey') {
       return { status: 'organizer-not-found' };
     }
-    console.error('Idempotent event creation failed', {
-      errorName: error instanceof Error ? error.name : 'UnknownError',
-      sqlState: code !== undefined && /^[0-9A-Z]{5}$/.test(code) ? code : 'unavailable',
-    });
+    log('error', {
+      operation: 'event.create',
+      errorCode: code !== undefined && isConnectionFailure(code)
+        ? 'DATABASE_UNAVAILABLE'
+        : 'DATABASE_OPERATION_FAILED',
+      ...(code !== undefined && /^[0-9A-Z]{5}$/.test(code) ? { databaseCode: code } : {}),
+      ...(error instanceof Error && /^[A-Za-z]+Error$/.test(error.name)
+        ? { errorType: error.name }
+        : {}),
+    }, 'Idempotent event creation failed');
     return {
       status: code !== undefined && isConnectionFailure(code) ? 'unavailable' : 'failure',
     };
@@ -188,7 +195,10 @@ async function rollback(client: PoolClient): Promise<void> {
   try {
     await client.query('ROLLBACK');
   } catch {
-    console.error('Unable to roll back idempotent event creation transaction.');
+    log('error', {
+      operation: 'event.create.rollback',
+      errorCode: 'DATABASE_ROLLBACK_FAILED',
+    }, 'Unable to roll back event creation transaction');
   }
 }
 
