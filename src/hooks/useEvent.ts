@@ -81,8 +81,23 @@ export default function useEvent(eventId: number | null): UseEventState {
         requestNumber,
       });
     };
+    const refreshAfterRegistrationChange = (mutationEvent: Event) => {
+      if (
+        !(mutationEvent instanceof CustomEvent) ||
+        typeof mutationEvent.detail !== 'object' ||
+        mutationEvent.detail === null ||
+        !('eventId' in mutationEvent.detail) ||
+        mutationEvent.detail.eventId !== eventId
+      ) return;
+      requestIdRef.current += 1;
+      setRequestNumber((number) => number + 1);
+    };
     window.addEventListener('events:mutated', refreshAfterMutation);
-    return () => window.removeEventListener('events:mutated', refreshAfterMutation);
+    window.addEventListener('registrations:mutated', refreshAfterRegistrationChange);
+    return () => {
+      window.removeEventListener('events:mutated', refreshAfterMutation);
+      window.removeEventListener('registrations:mutated', refreshAfterRegistrationChange);
+    };
   }, [eventId, requestNumber]);
 
   if (eventId === null) {

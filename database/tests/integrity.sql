@@ -262,7 +262,7 @@ BEGIN
             'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
         ),
         '23505',
-        'event_registrations_event_id_user_id_key'
+        'event_registrations_one_confirmed_per_user_event_uq'
     );
 
     PERFORM pg_temp.assert_rejected(

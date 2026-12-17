@@ -11,7 +11,7 @@
     "start": "node dist/server.js",
     "test": "npm run typecheck && npm run test:unit",
     "test:unit": "tsx --test src/tests/eventRoutes.test.ts src/tests/eventService.test.ts src/tests/authRoutes.test.ts src/tests/userService.test.ts src/tests/sessionService.test.ts src/tests/observability.test.ts",
-    "test:integration": "vitest run src/tests/postgresAuth.test.ts src/tests/postgresEventRoutes.test.ts src/tests/eventRepositoryContract.test.ts --reporter=junit --outputFile=test-results/backend-integration.xml",
+    "test:integration": "vitest run src/tests/postgresAuth.test.ts src/tests/postgresEventRoutes.test.ts src/tests/postgresRegistration.test.ts src/tests/eventRepositoryContract.test.ts --reporter=junit --outputFile=test-results/backend-integration.xml",
     "test:postgres": "npm run test:integration",
     "migrate": "node dist/migrate.js"
   },

@@ -155,7 +155,8 @@ FROM generate_series(1, 31) AS occupants(n);
 SELECT pg_temp.assert_true(
     '0 - the 31-registration full-event fixture starts with a matching stored counter',
     (SELECT registered = 31
-            AND registered = (SELECT count(*) FROM event_registrations r WHERE r.event_id = e.id)
+            AND registered = (SELECT count(*) FROM event_registrations r
+                              WHERE r.event_id = e.id AND r.status = 'CONFIRMED')
      FROM events e
      WHERE e.id = (SELECT event_id FROM registration_test_events WHERE test_name = 'registration-full'))
 );
@@ -174,7 +175,8 @@ COMMIT;
 SELECT pg_temp.assert_true(
     '2 - successful registration increments the counter and creates exactly one row',
     (SELECT registered = 1
-            AND registered = (SELECT count(*) FROM event_registrations r WHERE r.event_id = e.id)
+            AND registered = (SELECT count(*) FROM event_registrations r
+                              WHERE r.event_id = e.id AND r.status = 'CONFIRMED')
      FROM events e
      WHERE e.id = (SELECT event_id FROM registration_test_events WHERE test_name = 'registration-main'))
 );
@@ -192,9 +194,63 @@ SELECT pg_temp.assert_true(
     (SELECT registered = 1
             AND (SELECT count(*) FROM event_registrations r
                  WHERE r.event_id = e.id
-                   AND r.user_id = '10000000-0000-4000-8000-000000000002') = 1
+                   AND r.user_id = '10000000-0000-4000-8000-000000000002'
+                   AND r.status = 'CONFIRMED') = 1
      FROM events e
      WHERE e.id = (SELECT event_id FROM registration_test_events WHERE test_name = 'registration-main'))
+);
+
+UPDATE event_registrations
+SET status = 'CANCELLED'
+WHERE event_id = (SELECT event_id FROM registration_test_events WHERE test_name = 'registration-main')
+  AND user_id = '10000000-0000-4000-8000-000000000002'
+  AND status = 'CONFIRMED';
+
+SELECT pg_temp.assert_true(
+    '3b - cancellation records its timestamp and releases exactly one position',
+    (SELECT registered = 0
+            AND (SELECT count(*) FROM event_registrations r
+                 WHERE r.event_id = e.id
+                   AND r.user_id = '10000000-0000-4000-8000-000000000002'
+                   AND r.status = 'CANCELLED'
+                   AND r.cancelled_at IS NOT NULL) = 1
+     FROM events e
+     WHERE e.id = (SELECT event_id FROM registration_test_events WHERE test_name = 'registration-main'))
+);
+
+SELECT pg_temp.assert_equal(
+    '3c - registration after cancellation creates a new active row',
+    register_for_event(
+        (SELECT event_id FROM registration_test_events WHERE test_name = 'registration-main'),
+        '10000000-0000-4000-8000-000000000002'
+    ),
+    'registered'
+);
+SELECT pg_temp.assert_true(
+    '3d - re-registration preserves the cancelled row and its registration timestamp',
+    (SELECT registered = 1
+            AND (SELECT count(*) FROM event_registrations r
+                 WHERE r.event_id = e.id
+                   AND r.user_id = '10000000-0000-4000-8000-000000000002') = 2
+            AND (SELECT count(*) FROM event_registrations r
+                 WHERE r.event_id = e.id
+                   AND r.user_id = '10000000-0000-4000-8000-000000000002'
+                   AND r.status = 'CONFIRMED') = 1
+     FROM events e
+     WHERE e.id = (SELECT event_id FROM registration_test_events WHERE test_name = 'registration-main'))
+);
+
+SELECT pg_temp.assert_rejected(
+    '3e - cancelled history cannot be reactivated',
+    format(
+        'UPDATE event_registrations SET status = %L WHERE event_id = %L AND user_id = %L AND status = %L',
+        'CONFIRMED',
+        (SELECT event_id FROM registration_test_events WHERE test_name = 'registration-main'),
+        '10000000-0000-4000-8000-000000000002',
+        'CANCELLED'
+    ),
+    '23514',
+    'event_registrations_cancellation_final'
 );
 
 SELECT pg_temp.assert_equal(
@@ -282,7 +338,8 @@ BEGIN
         WHERE e.id = p_event_id
           AND e.registered = 1
           AND e.registered = (
-              SELECT count(*) FROM event_registrations r WHERE r.event_id = e.id
+              SELECT count(*) FROM event_registrations r
+              WHERE r.event_id = e.id AND r.status = 'CONFIRMED'
           )
     ) THEN
         RAISE EXCEPTION 'FAIL: %; event counter and rows are not exactly one', p_test_name;
@@ -343,7 +400,8 @@ SELECT pg_temp.assert_true(
     (SELECT registered = 1
             AND (SELECT count(*) FROM event_registrations r
                  WHERE r.event_id = e.id
-                   AND r.user_id = '10000000-0000-4000-8000-000000000003') = 0
+                   AND r.user_id = '10000000-0000-4000-8000-000000000003'
+                   AND r.status = 'CONFIRMED') = 0
      FROM events e
      WHERE e.id = (SELECT event_id FROM registration_test_events WHERE test_name = 'registration-main'))
 );
@@ -355,7 +413,8 @@ SELECT pg_temp.assert_true(
         FROM events e
         JOIN registration_test_events te ON te.event_id = e.id
         WHERE e.registered <> (
-            SELECT count(*) FROM event_registrations r WHERE r.event_id = e.id
+            SELECT count(*) FROM event_registrations r
+            WHERE r.event_id = e.id AND r.status = 'CONFIRMED'
         )
     )
 );

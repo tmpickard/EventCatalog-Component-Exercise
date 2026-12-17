@@ -4,6 +4,7 @@ import { getConfirmedEventFromState } from '../api/eventApi';
 import useEvent from '../hooks/useEvent';
 import { getErrorMessage } from '../hooks/useEvents';
 import SupportReference from './SupportReference';
+import RegistrationPanel from './RegistrationPanel';
 
 function parseEventId(value: string | undefined): number | null {
   if (!value || !/^\d+$/.test(value)) {
@@ -129,6 +130,10 @@ function EventDetails() {
           <dd>{event.capacity - event.registered}</dd>
         </div>
       </dl>
+      <RegistrationPanel
+        event={event}
+        onAvailabilityMayHaveChanged={request.refresh}
+      />
     </section>
   );
 }

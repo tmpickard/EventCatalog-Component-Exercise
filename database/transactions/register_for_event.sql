@@ -30,6 +30,7 @@ BEGIN
         FROM event_registrations
         WHERE event_id = p_event_id
           AND user_id = p_user_id
+          AND status = 'CONFIRMED'
     ) THEN
         RETURN 'already_registered';
     END IF;

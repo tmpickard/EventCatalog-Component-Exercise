@@ -1,9 +1,11 @@
 import express, { type ErrorRequestHandler } from 'express';
 import { createEventRoutes } from './routes/eventRoutes.js';
+import { createRegistrationRoutes } from './routes/registrationRoutes.js';
 import { createOrganizerRoutes } from './routes/organizerRoutes.js';
 import { createAuthRoutes } from './routes/authRoutes.js';
 import { createEventService } from './services/eventService.js';
 import type { EventService } from './services/eventService.js';
+import { createRegistrationService } from './services/registrationService.js';
 import {
   createSessionService,
   SESSION_LIFETIME_MS,
@@ -19,6 +21,7 @@ import {
 import { log } from './observability/logger.js';
 import { applicationMetrics } from './observability/metrics.js';
 import { createRequestLoggingMiddleware } from './middleware/requestLoggingMiddleware.js';
+import type { RegistrationRepository } from './repositories/RegistrationRepository.js';
 
 export interface AppOptions {
   userService?: UserService;
@@ -28,6 +31,7 @@ export interface AppOptions {
   sessionLifetimeMs?: number;
   slowRequestThresholdMs?: number;
   readinessCheck?: () => Promise<void>;
+  registrationRepository?: RegistrationRepository;
 }
 
 export function createApp(
@@ -90,6 +94,13 @@ export function createApp(
   });
 
   const sessionService = options.sessionService ?? createSessionService();
+  const registrationService = options.registrationRepository === undefined
+    ? undefined
+    : createRegistrationService(options.registrationRepository);
+  app.use(
+    '/api',
+    createRegistrationRoutes(registrationService, sessionService, trustedOrigins),
+  );
   app.use('/api/events', createEventRoutes(eventService, sessionService, trustedOrigins));
   app.use('/api/organizer', createOrganizerRoutes(eventService, sessionService));
   app.use(

@@ -139,7 +139,11 @@ export default function useEvents() {
       setRequestNumber((number) => number + 1);
     };
     window.addEventListener('events:mutated', refreshAfterMutation);
-    return () => window.removeEventListener('events:mutated', refreshAfterMutation);
+    window.addEventListener('registrations:mutated', refreshAfterMutation);
+    return () => {
+      window.removeEventListener('events:mutated', refreshAfterMutation);
+      window.removeEventListener('registrations:mutated', refreshAfterMutation);
+    };
   }, []);
 
   const refresh = useCallback(() => {

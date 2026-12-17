@@ -161,6 +161,14 @@ export function patchJson(path: string, body: unknown): Promise<unknown> {
   });
 }
 
+export function putJson(path: string): Promise<unknown> {
+  return requestJson(path, { method: 'PUT' });
+}
+
+export function deleteJson(path: string): Promise<unknown> {
+  return requestJson(path, { method: 'DELETE' });
+}
+
 export function postNoContent(path: string): Promise<void> {
   return requestJson(
     path,

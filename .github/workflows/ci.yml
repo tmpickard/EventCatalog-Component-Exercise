@@ -163,7 +163,7 @@ jobs:
           mkdir -p test-results
           npm run migrate 2>&1 | tee test-results/migrations.log
 
-      - name: Run persistent auth, ownership, repository, and constraint tests
+      - name: Run PostgreSQL auth, ownership, registration concurrency, and repository tests
         run: |
           npm run test:integration 2>&1 | tee test-results/postgres-integration.log
 
