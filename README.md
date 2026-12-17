@@ -59,11 +59,11 @@ The Compose stack contains:
 - `database`: PostgreSQL with a named `postgres_data` volume
 - `migrations`: a short-lived migration runner
 
-The migration runner applies `database/migrations/0001_initial_schema.sql`,
-`0002_persistent_sessions.sql`, and `0003_event_creation_idempotency.sql` in
-order. It records checksums in `schema_migrations`, recognizes previously
-applied migrations, and exits nonzero if a migration fails. The backend does
-not start until the migration service completes successfully.
+The migration runner applies all version-controlled migrations in order,
+including `0004_participant_registration_lifecycle.sql`. It records checksums
+in `schema_migrations`, recognizes previously applied migrations, and exits
+nonzero if a migration fails. The backend does not start until the migration
+service completes successfully.
 
 ### Environment configuration
 
@@ -206,7 +206,9 @@ The Node.js/Express backend is in `server/`; it does not import React applicatio
 ### Start the PostgreSQL-backed application
 
 After creating and seeding the local PostgreSQL database using the instructions
-below, use three terminals from the repository root:
+below, make sure its schema migrations are applied before starting the API.
+`npm run dev` does not apply migrations. Then use three terminals from the
+repository root:
 
 ```powershell
 # Terminal 1: API, using the existing PostgreSQL repository
@@ -360,17 +362,34 @@ $psql = 'C:\Program Files\PostgreSQL\18\bin\psql.exe'
 & $psql -U trainer_events_owner -d trainer_events_dev -v ON_ERROR_STOP=1 -f database/tests/integrity.sql
 ```
 
-Existing databases must apply `database/migrations/0003_event_creation_idempotency.sql`
-as `trainer_events_owner` before deploying this version, then grant the app
-role access to the new table:
+For a database managed by the migration runner, run
+`npm --prefix server run migrate` after configuring `DATABASE_URL` and
+`MIGRATIONS_DIR` to the migration directory. For a database bootstrapped
+manually, apply only migrations for structures that are still missing, in
+version order, as `trainer_events_owner`. Do not run the migration runner
+against a manually bootstrapped database without first recording its existing
+migration baseline.
 
-```powershell
-& $psql -U trainer_events_owner -d trainer_events_dev -v ON_ERROR_STOP=1 -f database/migrations/0003_event_creation_idempotency.sql
-& $psql -U trainer_events_owner -d trainer_events_dev -v ON_ERROR_STOP=1 -c "GRANT SELECT, INSERT, UPDATE, DELETE ON event_creation_idempotency TO trainer_events_app"
+If PostgreSQL-backed account creation succeeds but login returns a support
+reference, check whether the `sessions` table exists:
+
+```sql
+SELECT to_regclass('public.sessions');
 ```
 
-The connection prompts for the role's password when needed. The integrity
-script prints a `PASS` notice for each check and rolls back all test records.
+If the result is `NULL`, apply the session migration as `trainer_events_owner`:
+
+```powershell
+& $psql -U trainer_events_owner -d trainer_events_dev -v ON_ERROR_STOP=1 -f database/migrations/0002_persistent_sessions.sql
+```
+
+Login must persist a session after validating the user; a missing table causes
+a server error rather than an invalid-credentials response. New databases
+created from `database/schema.sql` include `sessions`. The connection prompts
+for the role's password when needed. Apply any other missing migrations
+(`0003_event_creation_idempotency.sql` and
+`0004_participant_registration_lifecycle.sql`) before using those features.
+The integrity script prints a `PASS` notice for each check and rolls back all test records.
 Run `database/tests/queries.sql` as well; it rolls back its fixture. The
 registration concurrency test must use a separate disposable database because
 its separate `dblink` sessions need committed fixture rows:

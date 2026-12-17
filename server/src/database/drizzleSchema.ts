@@ -11,7 +11,6 @@ import {
   primaryKey,
   text,
   timestamp,
-  unique,
   uniqueIndex,
   uuid,
   varchar,
@@ -108,9 +107,29 @@ export const eventRegistrations = pgTable(
     registeredAt: timestamp('registered_at', { withTimezone: true, mode: 'date' })
       .notNull()
       .defaultNow(),
+    status: varchar('status', { length: 20 }).notNull().default('CONFIRMED'),
+    cancelledAt: timestamp('cancelled_at', { withTimezone: true, mode: 'date' }),
+    updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' })
+      .notNull()
+      .defaultNow(),
   },
   (table) => [
-    unique('event_registrations_event_id_user_id_key').on(table.eventId, table.userId),
+    check(
+      'event_registrations_status_supported',
+      sql`${table.status} IN ('CONFIRMED', 'CANCELLED')`,
+    ),
+    check(
+      'event_registrations_cancellation_timestamp_consistent',
+      sql`(${table.status} = 'CONFIRMED' AND ${table.cancelledAt} IS NULL)
+        OR (${table.status} = 'CANCELLED' AND ${table.cancelledAt} IS NOT NULL)`,
+    ),
+    uniqueIndex('event_registrations_one_confirmed_per_user_event_uq')
+      .on(table.eventId, table.userId)
+      .where(sql`${table.status} = 'CONFIRMED'`),
+    index('event_registrations_user_history_idx')
+      .on(table.userId, table.registeredAt, table.id),
+    index('event_registrations_event_user_history_idx')
+      .on(table.eventId, table.userId, table.registeredAt, table.id),
     foreignKey({
       name: 'event_registrations_event_id_fkey',
       columns: [table.eventId],

@@ -23,6 +23,7 @@ import CreateEventPage from './pages/CreateEventPage';
 import EditEventPage from './pages/EditEventPage';
 import SupportReference from './components/SupportReference';
 import { ApiError } from './api/apiClient';
+import ParticipantRegistrations from './pages/ParticipantRegistrations';
 
 function getReturnFocusEventId(state: unknown): number | null {
   if (
@@ -195,7 +196,9 @@ function AppRoutes() {
   useEffect(() => {
     document.title = location.pathname.startsWith('/events/')
       ? 'Event Details | Trainer Events'
-      : 'Community Events | Trainer Events';
+      : location.pathname === '/dashboard/registrations'
+        ? 'My Registrations | Trainer Events'
+        : 'Community Events | Trainer Events';
 
     if (previousPathnameRef.current !== location.pathname) {
       previousPathnameRef.current = location.pathname;
@@ -214,6 +217,7 @@ function AppRoutes() {
             <div className="authenticated-navigation">
               <span>{state.user.displayName}</span>
               <Link to="/organizer/dashboard">Organizer dashboard</Link>
+              <Link to="/dashboard/registrations">My registrations</Link>
               <button
                 type="button"
                 onClick={() => {
@@ -275,6 +279,14 @@ function AppRoutes() {
             element={
               <ProtectedRoute>
                 <OrganizerDashboard />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/dashboard/registrations"
+            element={
+              <ProtectedRoute>
+                <ParticipantRegistrations />
               </ProtectedRoute>
             }
           />

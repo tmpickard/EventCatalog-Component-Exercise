@@ -9,7 +9,9 @@ The schema backs the Express event API when `EVENT_REPOSITORY=sql` or
 database and `users` table. Apply
 `database/migrations/0002_persistent_sessions.sql` to add durable sessions and
 `database/migrations/0003_event_creation_idempotency.sql` to add durable
-idempotency records to an existing database. New databases include both
+idempotency records and
+`database/migrations/0004_participant_registration_lifecycle.sql` to add
+registration history to an existing database. New databases include all
 structures in `schema.sql`.
 
 ## Relationships
@@ -17,13 +19,15 @@ structures in `schema.sql`.
 ```text
 users (1) ──< (many) events
 users (1) ──< (many) event_registrations (many) >── (1) events
+users (1) ──< (many) sessions
 users (1) ──< (many) event_creation_idempotency
 ```
 
 Each event has exactly one existing organizer. A user and an event can each
 have many registration rows. `event_registrations.id` is the generated
-database key, while a unique constraint on `(event_id, user_id)` permits a
-user to register for a particular event only once.
+database key. A partial unique index on `(event_id, user_id)` where status is
+`CONFIRMED` permits registration history while preventing more than one active
+registration for a user/event pair.
 
 ## Identifiers and TypeScript
 
@@ -54,6 +58,13 @@ user to register for a particular event only once.
   current user type does not yet expose.
 
 ## Integrity rules
+
+### `sessions`
+
+- Each session stores a hash of the HTTP-only session token, never the token
+  itself. Its user must exist, and deleting a user revokes that user's sessions.
+- Expired sessions are rejected by the backend; `sessions_expires_at_idx`
+  supports cleanup and expiry queries.
 
 ### `users`
 
@@ -86,18 +97,23 @@ user to register for a particular event only once.
 - `id` is a database-generated `BIGINT` primary key.
 - Both `event_id` and `user_id` are required foreign keys to existing events
   and users. `registered_at` is required and defaults to the current
-  transaction timestamp.
-- The unique constraint on `(event_id, user_id)` prevents duplicate
-  registrations even when callers bypass the registration function.
+  transaction timestamp. `updated_at` advances on updates.
+- `status` is `CONFIRMED` or `CANCELLED`. Confirmed rows have no cancellation
+  timestamp; cancelled rows do. Registration identity and `registered_at` are
+  immutable, and a cancelled row cannot be reactivated.
+- The partial unique index on `(event_id, user_id)` for `CONFIRMED` rows
+  prevents concurrent duplicate active registrations. Re-registration inserts
+  a new confirmed row after cancellation, preserving prior timestamps.
+- The user-history and event/user-history indexes support the participant
+  dashboard and latest-status lookup without scanning unrelated registrations.
 - Both foreign keys require an existing event and user and restrict deletion
   while a registration references either record.
-- An `AFTER INSERT OR DELETE` trigger updates `events.registered` in the same
-  transaction as the registration row. Its conditional update refuses inserts
-  when capacity is exhausted; a failed trigger rolls back the insert. This
-  keeps direct registration inserts and deletes from silently drifting the
-  counter. Registration changes must still go through normal database
-  constraints; manually changing `events.registered` is not a supported
-  operation.
+- An `AFTER INSERT OR UPDATE OF status OR DELETE` trigger adjusts
+  `events.registered` in the same transaction. Only confirmed rows consume
+  capacity; cancellation releases one position. Conditional event-row updates
+  refuse additions when capacity is exhausted, and any trigger failure rolls
+  back the registration change. Manually changing `events.registered` is not
+  supported.
 
 Event deletion is transactional and uses `ON DELETE RESTRICT`: the repository
 locks the event, checks registration rows, and returns a conflict rather than
@@ -122,33 +138,46 @@ COMMIT;
 
 Commit only after the function returns `registered`. The function verifies the
 user, locks the event row with `SELECT ... FOR UPDATE`, then checks for an
-existing registration and remaining capacity before inserting one row. The
-registration trigger increments the stored counter in that same transaction.
+existing confirmed registration and remaining capacity before inserting one
+row. The registration trigger increments the stored counter in that same
+transaction.
 Any SQL error aborts the transaction; roll it back rather than committing.
 Returned business outcomes do not mutate data:
 
 | Result | Meaning |
 | --- | --- |
 | `registered` | One registration and one counter increment were made. |
-| `already_registered` | This user already has a row for this event; no change. |
+| `already_registered` | This user already has a confirmed row for this event; no change. |
 | `event_full` | No capacity remains; no change. |
 | `user_not_found` | The requested user does not exist; no change. |
 | `event_not_found` | The requested event does not exist; no change. |
 
 `already_registered` and `event_full` are intentionally distinct so callers
-can map them to different outcomes later. A direct insert that exceeds capacity
-is rejected with SQLSTATE `P0001` and detail `EVENT_FULL`; the function handles
-capacity as the `event_full` result.
+can map them to different outcomes. A cancelled row does not block a later
+registration: the function inserts a new confirmed row and preserves the
+cancelled row as history. A direct insert that exceeds capacity is rejected
+with SQLSTATE `P0001` and detail `EVENT_FULL`; the function handles capacity as
+the `event_full` result.
 
-The event row lock is the primary concurrency-control strategy. Requests for
-the same event serialize before checking duplicates or capacity. At PostgreSQL's
+The event row lock is the primary concurrency-control strategy. Registration,
+cancellation, and organizer capacity updates lock the same event row before
+changing state. Requests for the same event serialize before checking
+duplicates or capacity. At PostgreSQL's
 default `READ COMMITTED` isolation level, the duplicate check is a later SQL
 statement and sees a registration committed by a request that held the lock
 first. Thus a repeated request returns `already_registered`, while a different
-user competing for the last spot returns `event_full`. The unique constraint,
+user competing for the last spot returns `event_full`. The partial unique index,
 capacity check constraint, and conditional trigger update are additional
 database guards; the `CHECK (registered <= capacity)` constraint alone would
 not synchronize rows and counters.
+
+The REST API updates are pessimistic: the interface does not optimistically
+show a registration as confirmed. Successful writes return the committed
+registration/capacity state and invalidate catalog, event, organizer, and
+participant-registration queries. Capacity conflicts also invalidate those
+views, so the client stops presenting stale availability while it fetches
+current server data. See
+[`../docs/adr-registration-concurrency.md`](../docs/adr-registration-concurrency.md).
 
 At `REPEATABLE READ` or `SERIALIZABLE`, a transaction whose snapshot conflicts
 with a concurrent event update can fail with SQLSTATE `40001`. Deadlocks fail
@@ -282,12 +311,13 @@ unique-constraint violation as a permanent business/data failure.
 
 The repository root README documents a PostgreSQL 17+ setup using a
 `trainer_events_owner` schema/database owner and a separate, non-owner
-`trainer_events_app` role. Create the empty `trainer_events_dev` database, then
-apply `schema.sql`, `migrations/0002_persistent_sessions.sql`,
-`transactions/register_for_event.sql`, and `seed.sql`, then run
-`tests/integrity.sql` and `tests/queries.sql` as documented here. The SQL
-migration is version-controlled; no migration runner or Docker setup is
-introduced.
+`trainer_events_app` role. Create the empty `trainer_events_dev` database and
+configure `DATABASE_URL`; apply migrations with `npm run migrate` from
+`server/` (`MIGRATIONS_DIR` should point to `database/migrations`). For
+standalone SQL checks, use the matching latest `schema.sql`, then
+`transactions/register_for_event.sql` and `seed.sql`; run `tests/integrity.sql`
+and `tests/queries.sql` as documented here. Migration
+`0004_participant_registration_lifecycle.sql` upgrades existing databases.
 
 ## Index performance benchmark
 

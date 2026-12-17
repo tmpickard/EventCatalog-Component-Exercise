@@ -64,8 +64,19 @@ export default function useOrganizerEvents(organizerId: string | null) {
       }
       setRequestNumber((number) => number + 1);
     };
+    const refreshAfterRegistrationChange = () => {
+      requestId.current += 1;
+      setState((current) => current.status === 'success'
+        ? { ...current, refreshing: true, refreshError: undefined }
+        : current);
+      setRequestNumber((number) => number + 1);
+    };
     window.addEventListener('events:mutated', refreshAfterMutation);
-    return () => window.removeEventListener('events:mutated', refreshAfterMutation);
+    window.addEventListener('registrations:mutated', refreshAfterRegistrationChange);
+    return () => {
+      window.removeEventListener('events:mutated', refreshAfterMutation);
+      window.removeEventListener('registrations:mutated', refreshAfterRegistrationChange);
+    };
   }, [organizerId]);
 
   const refresh = useCallback(() => {

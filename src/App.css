@@ -446,6 +446,71 @@ h1:focus {
   color: var(--text-h);
 }
 
+.registration-panel,
+.participant-registration {
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  padding: 1rem;
+  margin: 1.5rem 0;
+  text-align: left;
+}
+
+.registration-panel h2 {
+  color: var(--text-h);
+}
+
+.registration-panel button,
+.participant-registrations button {
+  padding: 0.65rem 1rem;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.registration-panel button:disabled {
+  cursor: not-allowed;
+}
+
+.participant-registrations {
+  max-width: 64rem;
+  margin: 0 auto;
+  text-align: left;
+}
+
+.participant-registrations > h1 {
+  text-align: center;
+}
+
+.participant-registration-list {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 1rem;
+}
+
+.participant-registration {
+  margin: 0;
+}
+
+.participant-registration h2 a {
+  color: var(--text-h);
+}
+
+.participant-registration dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: 0.75rem;
+}
+
+.participant-registration dt {
+  font-weight: 700;
+}
+
+.participant-registration dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
 .organizer-event p {
   margin-top: 0.25rem;
 }
