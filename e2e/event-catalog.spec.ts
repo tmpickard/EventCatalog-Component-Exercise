@@ -51,7 +51,7 @@ test.describe('event catalog workflows', () => {
     await expect(
       page.getByRole('heading', { name: 'Seattle Trainer League' }),
     ).toBeVisible();
-    await expect(page.getByText('Available spots')).toBeVisible();
+    await expect(page.getByText('Available spots', { exact: true })).toBeVisible();
     await expect(page.getByText('12', { exact: true })).toBeVisible();
     await page.reload();
     await expect(
