@@ -239,5 +239,267 @@ describe.skipIf(databaseUrl === undefined)('PostgreSQL participant registration'
     );
     expect(afterReductionRace.rows[0]?.registered)
       .toBeLessThanOrEqual(afterReductionRace.rows[0]?.capacity ?? 0);
-  });
+
+    const waitlistEventResult = await pool.query<{ id: string }>(
+      `INSERT INTO events
+        (organizer_id, name, city, state, event_date, capacity, format)
+       VALUES ($1, 'FIFO Promotion Test', 'Seattle', 'WA', '2099-12-12', 3, 'League')
+       RETURNING id::text`,
+      [organizerId],
+    );
+    const waitlistEventId = Number(waitlistEventResult.rows[0]?.id);
+    const queueMembers = participantIds.slice(0, 9);
+    const confirmed = await Promise.all(queueMembers.slice(0, 3).map((_, index) =>
+      request(app)
+        .put(`/api/events/${waitlistEventId}/registration`)
+        .set('Cookie', cookies[index]!)
+        .set('Origin', origin),
+    ));
+    expect(confirmed.every((response) => response.status === 201)).toBe(true);
+
+    const joined = [];
+    for (let index = 0; index < queueMembers.slice(3).length; index += 1) {
+      joined.push(await request(app)
+        .put(`/api/events/${waitlistEventId}/waitlist`)
+        .set('Cookie', cookies[index + 3]!)
+        .set('Origin', origin));
+    }
+    expect(joined.every((response) => response.status === 201)).toBe(true);
+    expect(joined.map((response) => response.body.data.waitlistPosition)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(joined.map((response) => response.body.data.waitlistCount)).toEqual([1, 2, 3, 4, 5, 6]);
+
+    const duplicateJoin = await request(app)
+      .put(`/api/events/${waitlistEventId}/waitlist`)
+      .set('Cookie', cookies[3]!)
+      .set('Origin', origin);
+    expect(duplicateJoin.status).toBe(200);
+    expect(duplicateJoin.body.data.waitlistPosition).toBe(1);
+
+    const parallelCancellations = await Promise.all(queueMembers.slice(0, 3).map((_, index) =>
+      request(app)
+        .delete(`/api/events/${waitlistEventId}/registration`)
+        .set('Cookie', cookies[index]!)
+        .set('Origin', origin),
+    ));
+    expect(parallelCancellations.every((response) => response.status === 200)).toBe(true);
+    const afterPromotions = await pool.query<{ status: string; count: string }>(
+      `SELECT status, COUNT(*)::text AS count
+       FROM event_registrations WHERE event_id = $1 GROUP BY status`,
+      [waitlistEventId],
+    );
+    expect(Object.fromEntries(afterPromotions.rows.map((row) => [row.status, Number(row.count)])))
+      .toEqual({ CONFIRMED: 3, CANCELLED: 3, WAITLISTED: 3 });
+
+    const organizerCookie = `trainer_session=${(await sessions.createSession(organizerId)).id}`;
+    const capacityExpansion = await request(app)
+      .patch(`/api/events/${waitlistEventId}`)
+      .set('Cookie', organizerCookie)
+      .set('Origin', origin)
+      .send({ capacity: 5 });
+    expect(capacityExpansion.status).toBe(200);
+    expect(capacityExpansion.body.data.registered).toBe(5);
+    const afterCapacityPromotion = await pool.query<{ status: string; count: string }>(
+      `SELECT status, COUNT(*)::text AS count
+       FROM event_registrations WHERE event_id = $1 GROUP BY status`,
+      [waitlistEventId],
+    );
+    expect(Object.fromEntries(afterCapacityPromotion.rows.map((row) => [row.status, Number(row.count)])))
+      .toEqual({ CONFIRMED: 5, CANCELLED: 3, WAITLISTED: 1 });
+    const organizerDashboard = await request(app)
+      .get('/api/organizer/events')
+      .set('Cookie', organizerCookie);
+    expect(organizerDashboard.status).toBe(200);
+    expect(organizerDashboard.body.data.find(
+      (item: { id: number }) => item.id === waitlistEventId,
+    ).waitlistCount).toBe(1);
+
+    const lastWaiterLeaveAndPromotion = await Promise.all([
+      request(app)
+        .delete(`/api/events/${waitlistEventId}/waitlist`)
+        .set('Cookie', cookies[8]!)
+        .set('Origin', origin),
+      request(app)
+        .patch(`/api/events/${waitlistEventId}`)
+        .set('Cookie', organizerCookie)
+        .set('Origin', origin)
+        .send({ capacity: 6 }),
+    ]);
+    expect([200, 409]).toContain(lastWaiterLeaveAndPromotion[0].status);
+    expect(lastWaiterLeaveAndPromotion[1].status).toBe(200);
+    const afterWithdrawRace = await pool.query<{ registered: number; waitlisted: number }>(
+      `SELECT e.registered,
+              (SELECT COUNT(*)::integer FROM event_registrations r
+               WHERE r.event_id = e.id AND r.status = 'WAITLISTED') AS waitlisted
+       FROM events e WHERE e.id = $1`,
+      [waitlistEventId],
+    );
+    expect(afterWithdrawRace.rows[0]?.waitlisted).toBe(0);
+    expect([5, 6]).toContain(afterWithdrawRace.rows[0]?.registered);
+    expect(afterWithdrawRace.rows[0]?.registered)
+      .toBeLessThanOrEqual(6);
+
+    const fifoEventResult = await pool.query<{ id: string }>(
+      `INSERT INTO events
+        (organizer_id, name, city, state, event_date, capacity, format)
+       VALUES ($1, 'Waitlist Rejoin Test', 'Seattle', 'WA', '2099-12-12', 1, 'League')
+       RETURNING id::text`,
+      [organizerId],
+    );
+    const fifoEventId = Number(fifoEventResult.rows[0]?.id);
+    await request(app)
+      .put(`/api/events/${fifoEventId}/registration`)
+      .set('Cookie', cookies[9]!)
+      .set('Origin', origin)
+      .expect(201);
+    const firstJoin = await request(app)
+      .put(`/api/events/${fifoEventId}/waitlist`)
+      .set('Cookie', cookies[10]!)
+      .set('Origin', origin);
+    const secondJoin = await request(app)
+      .put(`/api/events/${fifoEventId}/waitlist`)
+      .set('Cookie', cookies[11]!)
+      .set('Origin', origin);
+    expect(firstJoin.body.data.waitlistPosition).toBe(1);
+    expect(secondJoin.body.data.waitlistPosition).toBe(2);
+    await request(app)
+      .delete(`/api/events/${fifoEventId}/waitlist`)
+      .set('Cookie', cookies[10]!)
+      .set('Origin', origin)
+      .expect(200);
+    const rejoined = await request(app)
+      .put(`/api/events/${fifoEventId}/waitlist`)
+      .set('Cookie', cookies[10]!)
+      .set('Origin', origin);
+    expect(rejoined.body.data.waitlistPosition).toBe(2);
+    expect(rejoined.body.data.waitlistCount).toBe(2);
+
+    const reopenEventResult = await pool.query<{ id: string }>(
+      `INSERT INTO events
+        (organizer_id, name, city, state, event_date, capacity, format)
+       VALUES ($1, 'Waitlist Reopening Test', 'Seattle', 'WA', '2099-12-12', 1, 'League')
+       RETURNING id::text`,
+      [organizerId],
+    );
+    const reopenEventId = Number(reopenEventResult.rows[0]?.id);
+    await request(app)
+      .put(`/api/events/${reopenEventId}/registration`)
+      .set('Cookie', cookies[13]!)
+      .set('Origin', origin)
+      .expect(201);
+    await request(app)
+      .put(`/api/events/${reopenEventId}/waitlist`)
+      .set('Cookie', cookies[14]!)
+      .set('Origin', origin)
+      .expect(201);
+    await request(app)
+      .patch(`/api/events/${reopenEventId}`)
+      .set('Cookie', organizerCookie)
+      .set('Origin', origin)
+      .send({ date: '2000-01-01' })
+      .expect(200);
+    await request(app)
+      .delete(`/api/events/${reopenEventId}/registration`)
+      .set('Cookie', cookies[13]!)
+      .set('Origin', origin)
+      .expect(200);
+    const closedQueue = await pool.query<{ registered: number; status: string }>(
+      `SELECT e.registered, r.status FROM events e
+       JOIN event_registrations r ON r.event_id = e.id
+       WHERE e.id = $1 AND r.user_id = $2`,
+      [reopenEventId, participantIds[14]],
+    );
+    expect(closedQueue.rows[0]).toEqual({ registered: 0, status: 'WAITLISTED' });
+    await request(app)
+      .patch(`/api/events/${reopenEventId}`)
+      .set('Cookie', organizerCookie)
+      .set('Origin', origin)
+      .send({ date: '2099-12-12' })
+      .expect(200);
+    const reopenedQueue = await pool.query<{ registered: number; status: string }>(
+      `SELECT e.registered, r.status FROM events e
+       JOIN event_registrations r ON r.event_id = e.id
+       WHERE e.id = $1 AND r.user_id = $2`,
+      [reopenEventId, participantIds[14]],
+    );
+    expect(reopenedQueue.rows[0]).toEqual({ registered: 1, status: 'CONFIRMED' });
+
+    const duplicateCancelEvent = await pool.query<{ id: string }>(
+      `INSERT INTO events
+        (organizer_id, name, city, state, event_date, capacity, format)
+       VALUES ($1, 'Duplicate Cancellation Test', 'Seattle', 'WA', '2099-12-12', 1, 'League')
+       RETURNING id::text`,
+      [organizerId],
+    );
+    const duplicateCancelEventId = Number(duplicateCancelEvent.rows[0]?.id);
+    await request(app)
+      .put(`/api/events/${duplicateCancelEventId}/registration`)
+      .set('Cookie', cookies[15]!)
+      .set('Origin', origin)
+      .expect(201);
+    await request(app)
+      .put(`/api/events/${duplicateCancelEventId}/waitlist`)
+      .set('Cookie', cookies[16]!)
+      .set('Origin', origin)
+      .expect(201);
+    const duplicateCancellations = await Promise.all(Array.from({ length: 10 }, () =>
+      request(app)
+        .delete(`/api/events/${duplicateCancelEventId}/registration`)
+        .set('Cookie', cookies[15]!)
+        .set('Origin', origin),
+    ));
+    expect(duplicateCancellations.every((response) => response.status === 200)).toBe(true);
+    const duplicateCancelState = await pool.query<{ registered: number; confirmed: number }>(
+      `SELECT e.registered,
+              (SELECT COUNT(*)::integer FROM event_registrations r
+               WHERE r.event_id = e.id AND r.status = 'CONFIRMED') AS confirmed
+       FROM events e WHERE e.id = $1`,
+      [duplicateCancelEventId],
+    );
+    expect(duplicateCancelState.rows[0]).toEqual({ registered: 1, confirmed: 1 });
+
+    const registrationStormEvent = await pool.query<{ id: string }>(
+      `INSERT INTO events
+        (organizer_id, name, city, state, event_date, capacity, format)
+       VALUES ($1, 'Registration Queue Priority Test', 'Seattle', 'WA', '2099-12-12', 1, 'League')
+       RETURNING id::text`,
+      [organizerId],
+    );
+    const registrationStormEventId = Number(registrationStormEvent.rows[0]?.id);
+    await request(app)
+      .put(`/api/events/${registrationStormEventId}/registration`)
+      .set('Cookie', cookies[22]!)
+      .set('Origin', origin)
+      .expect(201);
+    await request(app)
+      .put(`/api/events/${registrationStormEventId}/waitlist`)
+      .set('Cookie', cookies[23]!)
+      .set('Origin', origin)
+      .expect(201);
+    const [registrationAttempts, queuePromotionCancellation] = await Promise.all([
+      Promise.all(cookies.slice(24, 44).map((cookie) =>
+        request(app)
+          .put(`/api/events/${registrationStormEventId}/registration`)
+          .set('Cookie', cookie)
+          .set('Origin', origin),
+      )),
+      request(app)
+        .delete(`/api/events/${registrationStormEventId}/registration`)
+        .set('Cookie', cookies[22]!)
+        .set('Origin', origin),
+    ]);
+    expect(registrationAttempts.every((response) => response.status === 409)).toBe(true);
+    expect(queuePromotionCancellation.status).toBe(200);
+    const registrationStormState = await pool.query<{ registered: number; queued_status: string }>(
+      `SELECT e.registered, r.status AS queued_status
+       FROM events e
+       JOIN event_registrations r
+         ON r.event_id = e.id AND r.user_id = $2
+       WHERE e.id = $1`,
+      [registrationStormEventId, participantIds[23]],
+    );
+    expect(registrationStormState.rows[0]).toEqual({
+      registered: 1,
+      queued_status: 'CONFIRMED',
+    });
+  }, 30_000);
 });

@@ -8,6 +8,7 @@ export interface Event {
   date: string;
   capacity: number;
   registered: number;
+  waitlistCount?: number;
   format: EventFormat;
   organizerId?: string;
 }

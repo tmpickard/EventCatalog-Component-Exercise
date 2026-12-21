@@ -55,7 +55,12 @@ export default function useOrganizerEvents(organizerId: string | null) {
           return {
             ...current,
             events: exists
-              ? current.events.map((item) => item.id === confirmedEvent.id ? confirmedEvent : item)
+              ? current.events.map((item) => item.id === confirmedEvent.id
+                ? {
+                    ...confirmedEvent,
+                    waitlistCount: confirmedEvent.waitlistCount ?? item.waitlistCount,
+                  }
+                : item)
               : [...current.events, confirmedEvent],
             refreshing: true,
             refreshError: undefined,

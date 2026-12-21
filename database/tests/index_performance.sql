@@ -208,7 +208,7 @@ BEGIN
                 actual_constraint = CONSTRAINT_NAME;
 
             IF actual_state <> '23505'
-               OR actual_constraint <> 'event_registrations_one_confirmed_per_user_event_uq' THEN
+               OR actual_constraint <> 'event_registrations_one_active_per_user_event_uq' THEN
                 RAISE EXCEPTION 'Duplicate rejected by unexpected constraint/state: % / %',
                     actual_constraint, actual_state;
             END IF;

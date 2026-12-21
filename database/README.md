@@ -11,8 +11,10 @@ database and `users` table. Apply
 `database/migrations/0003_event_creation_idempotency.sql` to add durable
 idempotency records and
 `database/migrations/0004_participant_registration_lifecycle.sql` to add
-registration history to an existing database. New databases include all
-structures in `schema.sql`.
+registration history to an existing database, and
+`database/migrations/0005_persistent_waitlist.sql` to add persistent FIFO
+waitlisting and automatic promotion. New databases include all structures in
+`schema.sql`.
 
 ## Relationships
 
@@ -26,8 +28,8 @@ users (1) ──< (many) event_creation_idempotency
 Each event has exactly one existing organizer. A user and an event can each
 have many registration rows. `event_registrations.id` is the generated
 database key. A partial unique index on `(event_id, user_id)` where status is
-`CONFIRMED` permits registration history while preventing more than one active
-registration for a user/event pair.
+`CONFIRMED` or `WAITLISTED` permits history while preventing more than one
+active membership for a user/event pair.
 
 ## Identifiers and TypeScript
 
@@ -96,14 +98,20 @@ registration for a user/event pair.
 
 - `id` is a database-generated `BIGINT` primary key.
 - Both `event_id` and `user_id` are required foreign keys to existing events
-  and users. `registered_at` is required and defaults to the current
-  transaction timestamp. `updated_at` advances on updates.
-- `status` is `CONFIRMED` or `CANCELLED`. Confirmed rows have no cancellation
-  timestamp; cancelled rows do. Registration identity and `registered_at` are
-  immutable, and a cancelled row cannot be reactivated.
-- The partial unique index on `(event_id, user_id)` for `CONFIRMED` rows
-  prevents concurrent duplicate active registrations. Re-registration inserts
-  a new confirmed row after cancellation, preserving prior timestamps.
+  and users. `registered_at` is required and defaults to the database clock
+  when the row is inserted. `updated_at` advances on updates.
+- `status` is `CONFIRMED`, `WAITLISTED`, or `CANCELLED`. Active rows have no
+  cancellation timestamp; cancelled rows do. Registration identity and
+  `registered_at` are immutable, and a cancelled row cannot be reactivated.
+- The partial unique index on `(event_id, user_id)` for active statuses
+  prevents simultaneous confirmed/waitlisted membership and concurrent
+  duplicate joins. Re-registration inserts a row with a new generated ID.
+- The generated registration ID is the persistent deterministic FIFO
+  sequence. It breaks timestamp ties; displayed positions are calculated over
+  the active queue and change when participants are promoted or withdraw.
+- Confirmed cancellation and promotion are atomic. Capacity increases and
+  eligible event reopening automatically promote in FIFO order; closed events
+  retain queue membership without promotion.
 - The user-history and event/user-history indexes support the participant
   dashboard and latest-status lookup without scanning unrelated registrations.
 - Both foreign keys require an existing event and user and restrict deletion
@@ -148,16 +156,20 @@ Returned business outcomes do not mutate data:
 | --- | --- |
 | `registered` | One registration and one counter increment were made. |
 | `already_registered` | This user already has a confirmed row for this event; no change. |
+| `already_waitlisted` | This user already has an active waitlist row; no change. |
+| `waitlist_priority` | An earlier queue exists; direct registration cannot bypass it. |
 | `event_full` | No capacity remains; no change. |
+| `registration_closed` | The event date has passed; no change. |
 | `user_not_found` | The requested user does not exist; no change. |
 | `event_not_found` | The requested event does not exist; no change. |
 
-`already_registered` and `event_full` are intentionally distinct so callers
-can map them to different outcomes. A cancelled row does not block a later
-registration: the function inserts a new confirmed row and preserves the
-cancelled row as history. A direct insert that exceeds capacity is rejected
-with SQLSTATE `P0001` and detail `EVENT_FULL`; the function handles capacity as
-the `event_full` result.
+`already_registered`, `waitlist_priority`, and `event_full` are distinct
+non-mutating outcomes. A cancelled row does not block a later registration:
+the function inserts a new confirmed row and preserves the cancelled row as
+history. Reapply `transactions/register_for_event.sql` after migration 0005 to
+update existing installations with the waitlist-priority checks. A direct
+insert that exceeds capacity is rejected with SQLSTATE `P0001` and detail
+`EVENT_FULL`; the function handles capacity as the `event_full` result.
 
 The event row lock is the primary concurrency-control strategy. Registration,
 cancellation, and organizer capacity updates lock the same event row before

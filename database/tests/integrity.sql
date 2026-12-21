@@ -254,6 +254,56 @@ BEGIN
     END IF;
     RAISE NOTICE 'PASS: 13 - insert valid registration with generated ID, timestamp, and counter';
 
+    INSERT INTO users (id, email, display_name, password_hash)
+    VALUES (
+        'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+        'waitlist-user@example.test',
+        'Waitlist User',
+        'test-hash'
+    );
+    INSERT INTO event_registrations (event_id, user_id, status)
+    VALUES (
+        registration_event_id,
+        'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+        'WAITLISTED'
+    );
+    IF (SELECT registered FROM events WHERE id = registration_event_id) <> 1 THEN
+        RAISE EXCEPTION 'FAIL: waitlisted membership changed confirmed capacity';
+    END IF;
+
+    PERFORM pg_temp.assert_rejected(
+        '13a - waitlisted participant cannot hold another active registration',
+        format(
+            'INSERT INTO event_registrations (event_id, user_id) VALUES (%L, %L)',
+            registration_event_id,
+            'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+        ),
+        '23505',
+        'event_registrations_one_active_per_user_event_uq'
+    );
+
+    PERFORM pg_temp.assert_rejected(
+        '13b - confirmed membership cannot become waitlisted',
+        format(
+            'UPDATE event_registrations SET status = ''WAITLISTED'' WHERE event_id = %L AND user_id = %L',
+            registration_event_id,
+            'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+        ),
+        '23514',
+        'event_registrations_transition_valid'
+    );
+
+    IF promote_waitlisted_participants(registration_event_id) <> 1
+       OR (SELECT registered FROM events WHERE id = registration_event_id) <> 2
+       OR NOT EXISTS (
+           SELECT 1 FROM event_registrations
+           WHERE event_id = registration_event_id
+             AND user_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+             AND status = 'CONFIRMED'
+       ) THEN
+        RAISE EXCEPTION 'FAIL: waitlist promotion did not confirm and count the queued participant';
+    END IF;
+
     PERFORM pg_temp.assert_rejected(
         '14 - duplicate registration',
         format(
@@ -262,7 +312,7 @@ BEGIN
             'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
         ),
         '23505',
-        'event_registrations_one_confirmed_per_user_event_uq'
+        'event_registrations_one_active_per_user_event_uq'
     );
 
     PERFORM pg_temp.assert_rejected(

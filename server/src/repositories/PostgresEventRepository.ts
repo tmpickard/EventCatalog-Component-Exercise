@@ -238,13 +238,37 @@ export class PostgresEventRepository implements EventRepository {
          RETURNING ${eventColumns}`,
         [id, ...entries.map((entry) => entry.value), organizerId],
       );
-      const row = result.rows[0];
-      if (row === undefined) {
+      if (result.rows[0] === undefined) {
         await client.query('COMMIT');
         return { status: 'not-found' };
       }
+      const fresh = await client.query<DatabaseEventRow>(
+        `SELECT ${eventColumns} FROM events WHERE id = $1`,
+        [id],
+      );
+      const row = fresh.rows[0];
+      if (row === undefined) {
+        throw new Error('Event disappeared after update.');
+      }
       const event = toEvent(row);
+      const promotedCount = event.registered - current.registered;
       await client.query('COMMIT');
+      if (changes.capacity !== undefined || changes.date !== undefined) {
+        log('info', {
+          operation: 'waitlist.evaluatePromotion',
+          trigger: 'event.update',
+          promotedCount,
+          eventId: id,
+        }, 'Waitlist promotion evaluation committed');
+        if (promotedCount > 0) {
+          log('info', {
+            operation: 'waitlist.promote',
+            trigger: 'event.update',
+            promotedCount,
+            eventId: id,
+          }, 'Waitlist participants promoted');
+        }
+      }
       return { status: 'updated', event };
     } catch (error) {
       if (client !== undefined) await rollback(client, 'update');
@@ -254,6 +278,14 @@ export class PostgresEventRepository implements EventRepository {
       ) {
         logDatabaseError('update', error, true);
         return { status: 'capacity-conflict' };
+      }
+      if (changes.capacity !== undefined || changes.date !== undefined) {
+        log('error', {
+          operation: 'waitlist.promotionFailed',
+          trigger: 'event.update',
+          errorCode: isUnavailable(error) ? 'DATABASE_UNAVAILABLE' : 'DATABASE_OPERATION_FAILED',
+          eventId: id,
+        }, 'Capacity or reopening promotion transaction failed');
       }
       return { status: logAndClassifyFailure('update', error) };
     } finally {

@@ -49,8 +49,21 @@ export default function ParticipantRegistrations() {
                 <div><dt>Event format</dt><dd>{registration.eventFormat}</dd></div>
                 <div>
                   <dt>Registration status</dt>
-                  <dd>{registration.registrationStatus === 'CONFIRMED' ? 'Confirmed' : 'Cancelled'}</dd>
+                  <dd>
+                    {registration.registrationStatus === 'CONFIRMED'
+                      ? 'Confirmed'
+                      : registration.registrationStatus === 'WAITLISTED'
+                        ? 'Waitlisted'
+                        : 'Cancelled'}
+                  </dd>
                 </div>
+                {registration.registrationStatus === 'WAITLISTED' &&
+                  registration.waitlistPosition !== null && (
+                    <div>
+                      <dt>Current waitlist position</dt>
+                      <dd>{registration.waitlistPosition} (may change as the queue changes)</dd>
+                    </div>
+                  )}
                 <div><dt>Registered at</dt><dd>{registration.registeredAt}</dd></div>
                 {registration.cancelledAt !== null && (
                   <div><dt>Cancelled at</dt><dd>{registration.cancelledAt}</dd></div>

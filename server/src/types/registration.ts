@@ -1,6 +1,6 @@
 import type { EventFormat } from './event.js';
 
-export const registrationStatuses = ['CONFIRMED', 'CANCELLED'] as const;
+export const registrationStatuses = ['CONFIRMED', 'WAITLISTED', 'CANCELLED'] as const;
 export type RegistrationStatus = (typeof registrationStatuses)[number];
 
 export interface RegistrationSnapshot {
@@ -11,6 +11,8 @@ export interface RegistrationSnapshot {
   capacity: number;
   registeredCount: number;
   availableSpots: number;
+  waitlistPosition: number | null;
+  waitlistCount: number;
 }
 
 export interface ParticipantRegistration {
@@ -22,4 +24,5 @@ export interface ParticipantRegistration {
   registrationStatus: RegistrationStatus;
   registeredAt: string;
   cancelledAt: string | null;
+  waitlistPosition: number | null;
 }

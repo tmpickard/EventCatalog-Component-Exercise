@@ -21,13 +21,35 @@ row lock. The registration trigger also changes `events.registered`
 conditionally in the registration transaction, and the event check constraint
 guards `registered <= capacity`.
 
-A partial unique index permits one `CONFIRMED` registration per event/user.
-Cancellation changes that row to `CANCELLED`, stamps `cancelled_at`, and
-decrements the count exactly once. Repeating cancellation is a no-op. A later
-registration creates a new row instead of reactivating or overwriting history.
-Repeated registration returns the existing confirmed row. Full or closed
-events return a typed conflict; closed means the event date is before the
-database's current date.
+One `event_registrations` table represents confirmed, waitlisted, and cancelled
+participation. This preserves participant history in one place, simplifies
+event/user queries, and keeps foreign-key integrity shared. A partial unique
+index on `(event_id, user_id)` for either active status guarantees one active
+membership. Cancelled history remains immutable; re-registration creates a
+fresh row. Separate waitlist storage would require unions for participant
+history and cross-table coordination to prevent simultaneous confirmed and
+waitlisted rows; the shared relation makes that invariant a normal unique
+index and avoids duplicating lifecycle and foreign-key rules.
+
+Waitlist ordering uses the immutable, database-generated registration `id`.
+PostgreSQL timestamps have microsecond precision and can still tie; the insert
+timestamp is captured with `clock_timestamp()` after the event lock is held.
+The generated ID remains the authoritative ordering value and deterministic
+tie-breaker, and persists across restarts. The timestamp remains the
+human-readable join time; the generated ID is the persistent ordering value,
+while a displayed position is calculated from currently active waitlisted
+rows and changes as the queue changes.
+Joining locks the event first, so concurrent arrivals are sequenced only after
+the preceding join has completed its event-row lock acquisition.
+
+Confirmed cancellation and FIFO promotion commit in one transaction.
+Capacity increases and event-date changes run the same promotion routine in a
+database trigger. A closed event (date before the database's current date)
+retains its waitlist but does not promote. Reopening by moving the event date
+to an eligible future date promotes existing members in order until capacity
+is full. Direct registration cannot bypass an existing queue; joining is only
+allowed for a full, eligible event. Rejoining after leaving creates a new ID
+at the back of the queue.
 
 The authenticated API exposes `PUT`, `DELETE`, and `GET
 /api/events/:eventId/registration`, plus `GET /api/me/registrations`. New

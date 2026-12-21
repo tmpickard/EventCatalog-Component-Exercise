@@ -30,6 +30,8 @@ const snapshot = {
   capacity: 10,
   registeredCount: 9,
   availableSpots: 1,
+  waitlistPosition: null,
+  waitlistCount: 0,
 };
 const authValue: AuthContextValue = {
   state: {
@@ -81,7 +83,9 @@ describe('participant registration controls', () => {
 
     renderPanel(anonymous);
 
-    expect(await screen.findByRole('link', { name: 'Log in to register for this event' }))
+    expect(await screen.findByRole('link', {
+      name: 'Log in to register or join the waitlist for this event',
+    }))
       .toHaveAttribute('href', '/login');
     expect(screen.getByText('Available spots: 1')).toBeVisible();
     expect(registrationReads).toBe(0);
@@ -103,6 +107,8 @@ describe('participant registration controls', () => {
             registeredAt: '2026-10-01T10:00:00.000Z',
             registeredCount: 10,
             availableSpots: 0,
+            waitlistPosition: null,
+            waitlistCount: 0,
           },
         }, { status: 201 });
       }),
@@ -113,7 +119,7 @@ describe('participant registration controls', () => {
     await userEvent.setup().click(register);
 
     expect(register).toBeDisabled();
-    expect(screen.getByRole('status')).toHaveTextContent('Submitting your registration');
+    expect(screen.getByRole('status')).toHaveTextContent('Submitting your participation request');
     releaseRegistration();
     expect(await screen.findByText('Your registration is confirmed.')).toBeVisible();
   });
@@ -152,9 +158,59 @@ describe('participant registration controls', () => {
     expect(await screen.findByText('Available spots: 0')).toBeVisible();
     expect(screen.getByRole('alert')).toHaveTextContent('reached its maximum capacity');
     expect(screen.getByText('This event is full.')).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Register for event' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Join waitlist' })).toBeEnabled();
     expect(registrationReads).toBeGreaterThanOrEqual(2);
     await waitFor(() => expect(refreshEvent).toHaveBeenCalled());
+  });
+
+  it('joins the waitlist without duplicate submission and shows the current position', async () => {
+    const fullSnapshot = {
+      ...snapshot,
+      registeredCount: 10,
+      availableSpots: 0,
+    };
+    let releaseJoin!: () => void;
+    const joinPending = new Promise<void>((resolve) => {
+      releaseJoin = resolve;
+    });
+    let isWaitlisted = false;
+    server.use(
+      http.get('*/api/events/17/registration', () => HttpResponse.json({
+        data: isWaitlisted
+          ? {
+              ...fullSnapshot,
+              registrationStatus: 'WAITLISTED',
+              registeredAt: '2026-10-01T10:00:00.000Z',
+              waitlistPosition: 1,
+              waitlistCount: 4,
+            }
+          : fullSnapshot,
+      })),
+      http.put('*/api/events/17/waitlist', async () => {
+        await joinPending;
+        isWaitlisted = true;
+        return HttpResponse.json({
+          data: {
+            ...fullSnapshot,
+            registrationStatus: 'WAITLISTED',
+            registeredAt: '2026-10-01T10:00:00.000Z',
+            waitlistPosition: 1,
+            waitlistCount: 4,
+          },
+        }, { status: 201 });
+      }),
+    );
+
+    renderPanel();
+    const join = await screen.findByRole('button', { name: 'Join waitlist' });
+    await userEvent.setup().click(join);
+    expect(join).toBeDisabled();
+    releaseJoin();
+    expect(await screen.findByText(/You are on the waitlist at position 1/)).toBeVisible();
+    expect(screen.getByText(/not a guarantee of when you will be admitted/)).toBeVisible();
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Leave waitlist' })).toBeEnabled(),
+    );
   });
 
   it('shows the participant registration history with event details and distinct statuses', async () => {
@@ -170,6 +226,7 @@ describe('participant registration controls', () => {
             registrationStatus: 'CONFIRMED',
             registeredAt: '2026-10-01T10:00:00.000Z',
             cancelledAt: null,
+            waitlistPosition: null,
           },
           {
             id: 22,
@@ -180,6 +237,18 @@ describe('participant registration controls', () => {
             registrationStatus: 'CANCELLED',
             registeredAt: '2026-10-02T10:00:00.000Z',
             cancelledAt: '2026-10-03T10:00:00.000Z',
+            waitlistPosition: null,
+          },
+          {
+            id: 23,
+            eventId: 19,
+            eventName: 'Tacoma Community Cup',
+            eventDate: '2099-12-21',
+            eventFormat: 'Casual',
+            registrationStatus: 'WAITLISTED',
+            registeredAt: '2026-10-04T10:00:00.000Z',
+            cancelledAt: null,
+            waitlistPosition: 3,
           },
         ],
       })),
@@ -194,6 +263,8 @@ describe('participant registration controls', () => {
     expect(await screen.findByRole('heading', { name: event.name })).toBeVisible();
     expect(screen.getByText('Confirmed')).toBeVisible();
     expect(screen.getByText('Cancelled')).toBeVisible();
+    expect(screen.getByText('Waitlisted')).toBeVisible();
+    expect(screen.getByText('3 (may change as the queue changes)')).toBeVisible();
     expect(screen.getByRole('link', { name: 'Portland Open' })).toHaveAttribute('href', '/events/18');
     expect(screen.getByText('Tournament')).toBeVisible();
   });
