@@ -66,6 +66,7 @@ export default function OrganizerDashboard() {
     (total, event) => total + event.capacity - event.registered,
     0,
   );
+  const waitlisted = events.reduce((total, event) => total + (event.waitlistCount ?? 0), 0);
 
   return (
     <section className="organizer-dashboard">
@@ -80,6 +81,7 @@ export default function OrganizerDashboard() {
         <div><h2>My events</h2><p>{events.length}</p></div>
         <div><h2>Registrations</h2><p>{registrations}</p></div>
         <div><h2>Available spots</h2><p>{availableSpots}</p></div>
+        <div><h2>Waitlisted participants</h2><p>{waitlisted}</p></div>
       </section>
 
       <section aria-labelledby="organizer-events-heading">
@@ -111,7 +113,10 @@ export default function OrganizerDashboard() {
                     <h3><Link to={`/events/${event.id}`}>{event.name}</Link></h3>
                     <p>{event.format} · {new Date(`${event.date}T00:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</p>
                   </div>
-                  <p>{event.registered} / {event.capacity} registered · {event.capacity - event.registered} available</p>
+                  <p>
+                    {event.registered} / {event.capacity} registered · {event.capacity - event.registered} available
+                    {' · '}{event.waitlistCount ?? 0} waitlisted
+                  </p>
                   <Link to={`/organizer/events/${event.id}/edit`}>Edit event</Link>
                 </article>
               </li>

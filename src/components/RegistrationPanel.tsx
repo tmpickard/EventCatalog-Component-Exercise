@@ -4,6 +4,8 @@ import type { ApiEvent } from '../types/event';
 import { ApiError } from '../api/apiClient';
 import {
   cancelEventRegistration,
+  joinEventWaitlist,
+  leaveEventWaitlist,
   notifyRegistrationsMutated,
   registerForEvent,
 } from '../api/registrationApi';
@@ -37,7 +39,9 @@ export default function RegistrationPanel({
     isRefreshing ||
     (isAuthenticated && registration.status !== 'success');
 
-  async function submitRegistration(operation: 'register' | 'cancel') {
+  async function submitRegistration(
+    operation: 'register' | 'cancel' | 'join-waitlist' | 'leave-waitlist',
+  ) {
     if (pending) return;
     setPending(true);
     setOperationError(null);
@@ -46,10 +50,20 @@ export default function RegistrationPanel({
     try {
       const updated = operation === 'register'
         ? await registerForEvent(event.id)
-        : await cancelEventRegistration(event.id);
+        : operation === 'cancel'
+          ? await cancelEventRegistration(event.id)
+          : operation === 'join-waitlist'
+            ? await joinEventWaitlist(event.id)
+            : await leaveEventWaitlist(event.id);
       registration.acceptSnapshot(updated);
       setOperationMessage(
-        operation === 'register' ? 'Your registration is confirmed.' : 'Your registration is cancelled.',
+        operation === 'register'
+          ? 'Your registration is confirmed.'
+          : operation === 'cancel'
+            ? 'Your registration is cancelled.'
+            : operation === 'join-waitlist'
+              ? 'You joined the waitlist.'
+              : 'You left the waitlist.',
       );
       notifyRegistrationsMutated(event.id);
       onAvailabilityMayHaveChanged();
@@ -88,7 +102,7 @@ export default function RegistrationPanel({
       {authState.status === 'anonymous' && (
         <p>
           <Link to="/login" state={{ from: location.pathname }}>
-            Log in to register for this event
+            Log in to register or join the waitlist for this event
           </Link>
         </p>
       )}
@@ -119,6 +133,15 @@ export default function RegistrationPanel({
       {snapshot?.registrationStatus === 'CANCELLED' && (
         <p role="status">Your previous registration was cancelled.</p>
       )}
+      {snapshot?.registrationStatus === 'WAITLISTED' && (
+        <div role="status" aria-live="polite">
+          <p>
+            You are on the waitlist at position {snapshot.waitlistPosition}.
+            There are {snapshot.waitlistCount} participants currently waiting.
+          </p>
+          <p>Queue positions are current information, not a guarantee of when you will be admitted.</p>
+        </div>
+      )}
       {operationMessage && <p role="status">{operationMessage}</p>}
       {operationError && (
         <div role="alert">
@@ -138,7 +161,18 @@ export default function RegistrationPanel({
           </button>
         )}
       {isAuthenticated && registration.status === 'success' &&
-        snapshot?.registrationStatus !== 'CONFIRMED' && (
+        snapshot?.registrationStatus === 'WAITLISTED' && (
+          <button
+            type="button"
+            disabled={pending || availabilityUncertain}
+            onClick={() => void submitRegistration('leave-waitlist')}
+          >
+            {pending ? 'Leaving waitlist…' : 'Leave waitlist'}
+          </button>
+        )}
+      {isAuthenticated && registration.status === 'success' &&
+        snapshot?.registrationStatus !== 'CONFIRMED' &&
+        snapshot?.registrationStatus !== 'WAITLISTED' && availableSpots > 0 && (
           <button
             type="button"
             disabled={pending || availabilityUncertain || availableSpots === 0}
@@ -147,11 +181,24 @@ export default function RegistrationPanel({
             {pending ? 'Registering…' : 'Register for event'}
           </button>
         )}
+      {isAuthenticated && registration.status === 'success' &&
+        snapshot?.registrationStatus !== 'CONFIRMED' &&
+        snapshot?.registrationStatus !== 'WAITLISTED' && availableSpots === 0 && (
+          <button
+            type="button"
+            disabled={pending || availabilityUncertain}
+            onClick={() => void submitRegistration('join-waitlist')}
+          >
+            {pending ? 'Joining waitlist…' : 'Join waitlist'}
+          </button>
+        )}
       {pending && (
         <p role="status" aria-live="polite">
           {snapshot?.registrationStatus === 'CONFIRMED'
             ? 'Cancelling your registration…'
-            : 'Submitting your registration…'}
+            : snapshot?.registrationStatus === 'WAITLISTED'
+              ? 'Updating your waitlist membership…'
+              : 'Submitting your participation request…'}
         </p>
       )}
     </section>

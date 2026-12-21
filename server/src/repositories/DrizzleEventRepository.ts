@@ -159,7 +159,9 @@ export class DrizzleEventRepository implements EventRepository {
     changes: EventChanges,
   ): Promise<UpdateEventResult> {
     try {
-      return await this.db.transaction(async (tx) => {
+      let promotionCount: number | undefined;
+      let evaluatePromotion = false;
+      const result = await this.db.transaction<UpdateEventResult>(async (tx) => {
         const eventId = toDatabaseId(id);
         const lockedRows = await tx
           .select()
@@ -195,10 +197,32 @@ export class DrizzleEventRepository implements EventRepository {
           .where(and(eq(events.id, eventId), eq(events.organizerId, organizerId)))
           .returning();
         const updated = updatedRows[0];
-        return updated === undefined
-          ? { status: 'not-found' }
-          : { status: 'updated', event: toEvent(updated) };
+        if (updated === undefined) return { status: 'not-found' };
+        const freshRows = await tx.select().from(events).where(eq(events.id, eventId)).limit(1);
+        const fresh = freshRows[0];
+        if (fresh === undefined) throw new Error('Event disappeared after update.');
+        const event = toEvent(fresh);
+        promotionCount = event.registered - current.registered;
+        evaluatePromotion = changes.capacity !== undefined || changes.date !== undefined;
+        return { status: 'updated', event };
       });
+      if (result.status === 'updated' && evaluatePromotion) {
+        log('info', {
+          operation: 'waitlist.evaluatePromotion',
+          trigger: 'event.update',
+          promotedCount: promotionCount ?? 0,
+          eventId: id,
+        }, 'Waitlist promotion evaluation committed');
+        if ((promotionCount ?? 0) > 0) {
+          log('info', {
+            operation: 'waitlist.promote',
+            trigger: 'event.update',
+            promotedCount: promotionCount,
+            eventId: id,
+          }, 'Waitlist participants promoted');
+        }
+      }
+      return result;
     } catch (error) {
       if (
         errorCode(error) === '23514' &&
@@ -206,6 +230,14 @@ export class DrizzleEventRepository implements EventRepository {
       ) {
         logDatabaseError('update', error, true);
         return { status: 'capacity-conflict' };
+      }
+      if (changes.capacity !== undefined || changes.date !== undefined) {
+        log('error', {
+          operation: 'waitlist.promotionFailed',
+          trigger: 'event.update',
+          errorCode: isUnavailable(error) ? 'DATABASE_UNAVAILABLE' : 'DATABASE_OPERATION_FAILED',
+          eventId: id,
+        }, 'Capacity or reopening promotion transaction failed');
       }
       return { status: logAndClassifyFailure('update', error) };
     }

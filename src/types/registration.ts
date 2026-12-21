@@ -1,6 +1,6 @@
 import type { EventFormat } from './event';
 
-export type RegistrationStatus = 'CONFIRMED' | 'CANCELLED';
+export type RegistrationStatus = 'CONFIRMED' | 'WAITLISTED' | 'CANCELLED';
 
 export interface RegistrationSnapshot {
   eventId: number;
@@ -10,6 +10,8 @@ export interface RegistrationSnapshot {
   capacity: number;
   registeredCount: number;
   availableSpots: number;
+  waitlistPosition: number | null;
+  waitlistCount: number;
 }
 
 export interface ParticipantRegistration {
@@ -21,4 +23,5 @@ export interface ParticipantRegistration {
   registrationStatus: RegistrationStatus;
   registeredAt: string;
   cancelledAt: string | null;
+  waitlistPosition: number | null;
 }

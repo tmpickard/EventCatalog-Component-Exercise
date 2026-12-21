@@ -11,7 +11,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function isRegistrationStatus(value: unknown): value is RegistrationStatus {
-  return value === 'CONFIRMED' || value === 'CANCELLED';
+  return value === 'CONFIRMED' || value === 'WAITLISTED' || value === 'CANCELLED';
 }
 
 function unwrapData(value: unknown): unknown {
@@ -36,6 +36,10 @@ function validateSnapshot(value: unknown): RegistrationSnapshot {
     !Number.isSafeInteger(value.registeredCount) ||
     typeof value.availableSpots !== 'number' ||
     !Number.isSafeInteger(value.availableSpots) ||
+    typeof value.waitlistCount !== 'number' ||
+    !Number.isSafeInteger(value.waitlistCount) ||
+    !(value.waitlistPosition === null ||
+      (typeof value.waitlistPosition === 'number' && Number.isSafeInteger(value.waitlistPosition))) ||
     !(value.registrationStatus === null || isRegistrationStatus(value.registrationStatus)) ||
     !asNullableString(value.registeredAt) ||
     !asNullableString(value.cancelledAt)
@@ -46,7 +50,10 @@ function validateSnapshot(value: unknown): RegistrationSnapshot {
     value.capacity < 1 ||
     value.registeredCount < 0 ||
     value.registeredCount > value.capacity ||
-    value.availableSpots !== value.capacity - value.registeredCount
+    value.availableSpots !== value.capacity - value.registeredCount ||
+    value.waitlistCount < 0 ||
+    (value.waitlistPosition !== null &&
+      (value.waitlistPosition < 1 || value.waitlistPosition > value.waitlistCount))
   ) {
     throw new ApiError('The registration service returned inconsistent capacity data.', 'invalid_response');
   }
@@ -54,9 +61,11 @@ function validateSnapshot(value: unknown): RegistrationSnapshot {
     (value.registrationStatus === null &&
       (value.registeredAt !== null || value.cancelledAt !== null)) ||
     (value.registrationStatus === 'CONFIRMED' &&
-      (value.registeredAt === null || value.cancelledAt !== null)) ||
+      (value.registeredAt === null || value.cancelledAt !== null || value.waitlistPosition !== null)) ||
+    (value.registrationStatus === 'WAITLISTED' &&
+      (value.registeredAt === null || value.cancelledAt !== null || value.waitlistPosition === null)) ||
     (value.registrationStatus === 'CANCELLED' &&
-      (value.registeredAt === null || value.cancelledAt === null))
+      (value.registeredAt === null || value.cancelledAt === null || value.waitlistPosition !== null))
   ) {
     throw new ApiError('The registration service returned inconsistent history data.', 'invalid_response');
   }
@@ -65,6 +74,8 @@ function validateSnapshot(value: unknown): RegistrationSnapshot {
     capacity: value.capacity,
     registeredCount: value.registeredCount,
     availableSpots: value.availableSpots,
+    waitlistPosition: value.waitlistPosition,
+    waitlistCount: value.waitlistCount,
     registrationStatus: value.registrationStatus,
     registeredAt: value.registeredAt,
     cancelledAt: value.cancelledAt,
@@ -86,6 +97,14 @@ export async function cancelEventRegistration(eventId: number): Promise<Registra
   return validateSnapshot(unwrapData(await deleteJson(`/events/${eventId}/registration`)));
 }
 
+export async function joinEventWaitlist(eventId: number): Promise<RegistrationSnapshot> {
+  return validateSnapshot(unwrapData(await putJson(`/events/${eventId}/waitlist`)));
+}
+
+export async function leaveEventWaitlist(eventId: number): Promise<RegistrationSnapshot> {
+  return validateSnapshot(unwrapData(await deleteJson(`/events/${eventId}/waitlist`)));
+}
+
 function isEventFormat(value: unknown): value is EventFormat {
   return value === 'League' || value === 'Tournament' || value === 'Casual';
 }
@@ -102,7 +121,9 @@ function validateParticipantRegistration(value: unknown): ParticipantRegistratio
     !isEventFormat(value.eventFormat) ||
     !isRegistrationStatus(value.registrationStatus) ||
     typeof value.registeredAt !== 'string' ||
-    !asNullableString(value.cancelledAt)
+    !asNullableString(value.cancelledAt) ||
+    !(value.waitlistPosition === null ||
+      (typeof value.waitlistPosition === 'number' && Number.isSafeInteger(value.waitlistPosition)))
   ) {
     throw new ApiError('The registration service returned invalid history data.', 'invalid_response');
   }
@@ -115,6 +136,7 @@ function validateParticipantRegistration(value: unknown): ParticipantRegistratio
     registrationStatus: value.registrationStatus,
     registeredAt: value.registeredAt,
     cancelledAt: value.cancelledAt,
+    waitlistPosition: value.waitlistPosition,
   };
 }
 

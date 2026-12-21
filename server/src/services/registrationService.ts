@@ -3,6 +3,9 @@ import type {
   CancellationResult,
   FindRegistrationResult,
   FindUserRegistrationsResult,
+  JoinWaitlistResult,
+  LeaveWaitlistResult,
+  FindOrganizerWaitlistsResult,
   RegistrationResult,
 } from '../repositories/RegistrationRepository.js';
 
@@ -11,6 +14,11 @@ export interface RegistrationService {
   cancel(eventId: number, userId: string): Promise<CancellationResult>;
   findForUser(eventId: number, userId: string): Promise<FindRegistrationResult>;
   findAllForUser(userId: string): Promise<FindUserRegistrationsResult>;
+  joinWaitlist(eventId: number, userId: string): Promise<JoinWaitlistResult>;
+  leaveWaitlist(eventId: number, userId: string): Promise<LeaveWaitlistResult>;
+  findWaitlistCountsForOrganizer(
+    organizerId: string,
+  ): Promise<FindOrganizerWaitlistsResult>;
 }
 
 export function createRegistrationService(
@@ -28,6 +36,15 @@ export function createRegistrationService(
     },
     findAllForUser(userId) {
       return repository.findAllForUser(userId);
+    },
+    joinWaitlist(eventId, userId) {
+      return repository.joinWaitlist(eventId, userId);
+    },
+    leaveWaitlist(eventId, userId) {
+      return repository.leaveWaitlist(eventId, userId);
+    },
+    findWaitlistCountsForOrganizer(organizerId) {
+      return repository.findWaitlistCountsForOrganizer(organizerId);
     },
   };
 }

@@ -24,6 +24,7 @@ function validateEvent(value: unknown, index: number): Event {
   }
 
   const { id, name, city, state, date, capacity, registered, format, organizerId } = value;
+  const waitlistCount = value.waitlistCount;
   if (
     typeof id !== 'number' ||
     !Number.isSafeInteger(id) ||
@@ -44,6 +45,8 @@ function validateEvent(value: unknown, index: number): Event {
     registered < 0 ||
     registered > capacity ||
     !isEventFormat(format) ||
+    (waitlistCount !== undefined &&
+      (typeof waitlistCount !== 'number' || !Number.isSafeInteger(waitlistCount) || waitlistCount < 0)) ||
     ('organizerId' in value &&
       (typeof organizerId !== 'string' || organizerId.trim() === ''))
   ) {
@@ -58,6 +61,7 @@ function validateEvent(value: unknown, index: number): Event {
     date,
     capacity,
     registered,
+    ...(typeof waitlistCount === 'number' ? { waitlistCount } : {}),
     format,
     ...(typeof organizerId === 'string' ? { organizerId } : {}),
   };

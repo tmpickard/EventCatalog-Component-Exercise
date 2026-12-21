@@ -116,20 +116,23 @@ export const eventRegistrations = pgTable(
   (table) => [
     check(
       'event_registrations_status_supported',
-      sql`${table.status} IN ('CONFIRMED', 'CANCELLED')`,
+      sql`${table.status} IN ('CONFIRMED', 'WAITLISTED', 'CANCELLED')`,
     ),
     check(
       'event_registrations_cancellation_timestamp_consistent',
-      sql`(${table.status} = 'CONFIRMED' AND ${table.cancelledAt} IS NULL)
+      sql`(${table.status} IN ('CONFIRMED', 'WAITLISTED') AND ${table.cancelledAt} IS NULL)
         OR (${table.status} = 'CANCELLED' AND ${table.cancelledAt} IS NOT NULL)`,
     ),
-    uniqueIndex('event_registrations_one_confirmed_per_user_event_uq')
+    uniqueIndex('event_registrations_one_active_per_user_event_uq')
       .on(table.eventId, table.userId)
-      .where(sql`${table.status} = 'CONFIRMED'`),
+      .where(sql`${table.status} IN ('CONFIRMED', 'WAITLISTED')`),
     index('event_registrations_user_history_idx')
       .on(table.userId, table.registeredAt, table.id),
     index('event_registrations_event_user_history_idx')
       .on(table.eventId, table.userId, table.registeredAt, table.id),
+    index('event_registrations_waitlist_fifo_idx')
+      .on(table.eventId, table.id)
+      .where(sql`${table.status} = 'WAITLISTED'`),
     foreignKey({
       name: 'event_registrations_event_id_fkey',
       columns: [table.eventId],

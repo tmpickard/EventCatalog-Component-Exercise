@@ -102,7 +102,10 @@ export function createApp(
     createRegistrationRoutes(registrationService, sessionService, trustedOrigins),
   );
   app.use('/api/events', createEventRoutes(eventService, sessionService, trustedOrigins));
-  app.use('/api/organizer', createOrganizerRoutes(eventService, sessionService));
+  app.use(
+    '/api/organizer',
+    createOrganizerRoutes(eventService, sessionService, registrationService),
+  );
   app.use(
     '/api/auth',
     createAuthRoutes(
