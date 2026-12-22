@@ -1,5 +1,11 @@
 import type { Pool, PoolClient, QueryResultRow } from 'pg';
-import type { Event, EventChanges, EventFormat, NewEvent } from '../types/event.js';
+import {
+  isEventLifecycleStatus,
+  type Event,
+  type EventChanges,
+  type EventFormat,
+  type NewEvent,
+} from '../types/event.js';
 import type {
   CreateEventResult,
   DeleteEventResult,
@@ -22,6 +28,7 @@ interface DatabaseEventRow extends QueryResultRow {
   capacity: number;
   registered: number;
   format: EventFormat;
+  lifecycle_status: string;
 }
 
 interface DatabaseError extends Error {
@@ -38,7 +45,8 @@ const eventColumns = `
   event_date::text AS date,
   capacity,
   registered,
-  format
+  format,
+  lifecycle_status
 `;
 
 const editableColumns: ReadonlyArray<[keyof EventChanges, string, string]> = [
@@ -150,8 +158,8 @@ export class PostgresEventRepository implements EventRepository {
       await client.query('BEGIN');
       const result = await client.query<DatabaseEventRow>(
         `INSERT INTO events
-          (organizer_id, name, city, state, event_date, capacity, format)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
+          (organizer_id, name, city, state, event_date, capacity, format, lifecycle_status)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 'DRAFT')
          RETURNING ${eventColumns}`,
         [
           organizerId,
@@ -196,8 +204,12 @@ export class PostgresEventRepository implements EventRepository {
     try {
       client = await this.pool.connect();
       await client.query('BEGIN');
-      const locked = await client.query<Pick<DatabaseEventRow, 'id' | 'organizer_id' | 'registered'>>(
-        `SELECT id::text, organizer_id::text, registered
+      const locked = await client.query<Pick<
+        DatabaseEventRow,
+        'id' | 'organizer_id' | 'registered' | 'lifecycle_status' | 'date'
+      >>(
+        `SELECT id::text, organizer_id::text, event_date::text AS date,
+                registered, lifecycle_status
          FROM events WHERE id = $1 FOR UPDATE`,
         [id],
       );
@@ -209,6 +221,15 @@ export class PostgresEventRepository implements EventRepository {
       if (current.organizer_id !== organizerId) {
         await client.query('COMMIT');
         return { status: 'forbidden' };
+      }
+      if (
+        changes.date !== undefined &&
+        changes.date !== current.date &&
+        current.lifecycle_status !== 'DRAFT' &&
+        current.lifecycle_status !== 'REGISTRATION_OPEN'
+      ) {
+        await client.query('COMMIT');
+        return { status: 'lifecycle-conflict' };
       }
       if (changes.capacity !== undefined && changes.capacity < current.registered) {
         await client.query('COMMIT');
@@ -353,6 +374,9 @@ function toEvent(row: DatabaseEventRow): Event {
     registered: row.registered,
     format: row.format,
     organizerId: row.organizer_id,
+    ...(isEventLifecycleStatus(row.lifecycle_status)
+      ? { lifecycleStatus: row.lifecycle_status }
+      : {}),
   };
 }
 

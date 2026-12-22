@@ -24,6 +24,7 @@ import EditEventPage from './pages/EditEventPage';
 import SupportReference from './components/SupportReference';
 import { ApiError } from './api/apiClient';
 import ParticipantRegistrations from './pages/ParticipantRegistrations';
+import OrganizerCheckInPage from './pages/OrganizerCheckInPage';
 
 function getReturnFocusEventId(state: unknown): number | null {
   if (
@@ -303,6 +304,14 @@ function AppRoutes() {
             element={
               <ProtectedRoute>
                 <EditEventPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/organizer/events/:eventId/check-in"
+            element={
+              <ProtectedRoute>
+                <OrganizerCheckInPage />
               </ProtectedRoute>
             }
           />

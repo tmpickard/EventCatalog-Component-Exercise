@@ -17,6 +17,7 @@ export type RegistrationResult =
 
 export type CancellationResult =
   | { status: 'cancelled' | 'already-cancelled'; value: RegistrationSnapshot }
+  | { status: 'attendance-verified'; value: RegistrationSnapshot }
   | { status: 'not-found' }
   | { status: 'unavailable' }
   | { status: 'failure' };

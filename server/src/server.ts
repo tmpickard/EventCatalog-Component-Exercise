@@ -6,6 +6,7 @@ import { createEventService } from './services/eventService.js';
 import { PostgresUserRepository } from './repositories/PostgresUserRepository.js';
 import { PostgresSessionRepository } from './repositories/PostgresSessionRepository.js';
 import { PostgresRegistrationRepository } from './repositories/PostgresRegistrationRepository.js';
+import { PostgresAttendanceRepository } from './repositories/PostgresAttendanceRepository.js';
 import { createUserService } from './services/userService.js';
 import { createSessionService } from './services/sessionService.js';
 import { loadRuntimeConfig } from './config.js';
@@ -50,6 +51,9 @@ const app = createApp(
       : {
           ...(config.databaseEnabled
             ? { registrationRepository: new PostgresRegistrationRepository(pool) }
+            : {}),
+          ...(config.databaseEnabled
+            ? { attendanceRepository: new PostgresAttendanceRepository(pool) }
             : {}),
           readinessCheck: async () => {
             await pool.query('SELECT 1');

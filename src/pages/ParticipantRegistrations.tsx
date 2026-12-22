@@ -1,6 +1,62 @@
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import useMyRegistrations from '../hooks/useMyRegistrations';
 import SupportReference from '../components/SupportReference';
+import { getMyAttendance } from '../api/attendanceApi';
+import type { PersonalAttendance } from '../api/attendanceApi';
+import { ApiError } from '../api/apiClient';
+
+function AttendanceInformation({ eventId }: { eventId: number }) {
+  const [attendance, setAttendance] = useState<PersonalAttendance | null>(null);
+  const [error, setError] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void getMyAttendance(eventId, controller.signal).then(
+      setAttendance,
+      (reason: unknown) => {
+        if (controller.signal.aborted ||
+            (reason instanceof ApiError && reason.kind === 'cancelled')) return;
+        setError(true);
+      },
+    );
+    return () => controller.abort();
+  }, [eventId]);
+
+  if (error) return <p>Attendance information is temporarily unavailable.</p>;
+  if (attendance === null) return <p role="status">Loading attendance status...</p>;
+
+  const statusText = attendance.attendanceStatus === 'CHECKED_IN'
+    ? `Attendance verified${attendance.checkedInAt ? ` at ${new Date(attendance.checkedInAt).toLocaleString()}` : ''}.`
+    : attendance.attendanceStatus === 'NO_SHOW'
+      ? 'The applicable check-in deadline was missed; the position was forfeited.'
+      : attendance.attendanceStatus === 'EXCUSED'
+        ? 'Absence excused by the organizer.'
+        : attendance.registrationStatus === 'CONFIRMED'
+          ? 'Registration is confirmed, but attendance has not yet been verified.'
+          : attendance.registrationStatus === 'WAITLISTED'
+            ? 'You are waitlisted and are not currently eligible to check in.'
+            : 'This registration is no longer active.';
+
+  return (
+    <div>
+      <dt>Attendance</dt>
+      <dd>
+        <p>{statusText}</p>
+        {attendance.registrationStatus === 'CONFIRMED' &&
+          attendance.attendanceStatus === 'NOT_CHECKED_IN' &&
+          attendance.checkInDeadline !== '' && (
+            <p>
+              {attendance.attendancePeriod === 'REPLACEMENT'
+                ? 'Replacement check-in deadline'
+                : 'Check-in deadline'}:{' '}
+              {new Date(attendance.checkInDeadline).toLocaleString()}
+            </p>
+          )}
+      </dd>
+    </div>
+  );
+}
 
 export default function ParticipantRegistrations() {
   const request = useMyRegistrations();
@@ -22,6 +78,14 @@ export default function ParticipantRegistrations() {
         <button type="button" onClick={request.refresh}>Retry loading registrations</button>
       </section>
     );
+  }
+
+  const latestRegistrationIds = new Map<number, number>();
+  for (const registration of request.registrations) {
+    const currentId = latestRegistrationIds.get(registration.eventId) ?? 0;
+    if (registration.id > currentId) {
+      latestRegistrationIds.set(registration.eventId, registration.id);
+    }
   }
 
   return (
@@ -57,6 +121,8 @@ export default function ParticipantRegistrations() {
                         : 'Cancelled'}
                   </dd>
                 </div>
+                {latestRegistrationIds.get(registration.eventId) === registration.id &&
+                  <AttendanceInformation eventId={registration.eventId} />}
                 {registration.registrationStatus === 'WAITLISTED' &&
                   registration.waitlistPosition !== null && (
                     <div>

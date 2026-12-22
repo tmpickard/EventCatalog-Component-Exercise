@@ -223,6 +223,15 @@ export function createEventRoutes(
         });
         return;
       }
+      if (result.status === 'lifecycle-conflict') {
+        response.status(409).json({
+          error: {
+            code: 'EVENT_DATE_LOCKED',
+            message: 'The event date cannot change after registration closes.',
+          },
+        });
+        return;
+      }
       if (result.status !== 'updated') {
         sendPersistenceFailure(response, result.status);
         return;

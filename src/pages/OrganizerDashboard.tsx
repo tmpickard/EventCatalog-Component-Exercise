@@ -118,6 +118,8 @@ export default function OrganizerDashboard() {
                     {' · '}{event.waitlistCount ?? 0} waitlisted
                   </p>
                   <Link to={`/organizer/events/${event.id}/edit`}>Edit event</Link>
+                  {' · '}
+                  <Link to={`/organizer/events/${event.id}/check-in`}>Check-in roster</Link>
                 </article>
               </li>
             ))}

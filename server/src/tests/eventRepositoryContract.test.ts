@@ -53,7 +53,12 @@ function defineRepositoryContract(name: string, createRepository: RepositoryFact
         fileURLToPath(new URL('../../../database/schema.sql', import.meta.url)),
         'utf8',
       );
+      const attendanceMigration = await readFile(
+        fileURLToPath(new URL('../../../database/migrations/0006_event_lifecycle_attendance.sql', import.meta.url)),
+        'utf8',
+      );
       await pool.query(schemaSql);
+      await pool.query(attendanceMigration);
       repository = createRepository(pool);
     });
 

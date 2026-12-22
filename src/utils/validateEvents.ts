@@ -1,4 +1,4 @@
-import type { Event, EventFormat } from '../types/event';
+import type { Event, EventFormat, EventLifecycleStatus } from '../types/event';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -6,6 +6,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function isEventFormat(value: unknown): value is EventFormat {
   return value === 'League' || value === 'Tournament' || value === 'Casual';
+}
+
+function isEventLifecycleStatus(value: unknown): value is EventLifecycleStatus {
+  return value === 'DRAFT' || value === 'REGISTRATION_OPEN' ||
+    value === 'REGISTRATION_CLOSED' || value === 'CHECK_IN_OPEN' ||
+    value === 'CHECK_IN_CLOSED' || value === 'IN_PROGRESS' ||
+    value === 'COMPLETED' || value === 'CANCELLED';
 }
 
 function isValidDate(value: string): boolean {
@@ -25,6 +32,7 @@ function validateEvent(value: unknown, index: number): Event {
 
   const { id, name, city, state, date, capacity, registered, format, organizerId } = value;
   const waitlistCount = value.waitlistCount;
+  const lifecycleStatus = value.lifecycleStatus;
   if (
     typeof id !== 'number' ||
     !Number.isSafeInteger(id) ||
@@ -47,6 +55,7 @@ function validateEvent(value: unknown, index: number): Event {
     !isEventFormat(format) ||
     (waitlistCount !== undefined &&
       (typeof waitlistCount !== 'number' || !Number.isSafeInteger(waitlistCount) || waitlistCount < 0)) ||
+    (lifecycleStatus !== undefined && !isEventLifecycleStatus(lifecycleStatus)) ||
     ('organizerId' in value &&
       (typeof organizerId !== 'string' || organizerId.trim() === ''))
   ) {
@@ -64,6 +73,7 @@ function validateEvent(value: unknown, index: number): Event {
     ...(typeof waitlistCount === 'number' ? { waitlistCount } : {}),
     format,
     ...(typeof organizerId === 'string' ? { organizerId } : {}),
+    ...(isEventLifecycleStatus(lifecycleStatus) ? { lifecycleStatus } : {}),
   };
 }
 

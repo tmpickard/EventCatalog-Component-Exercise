@@ -60,7 +60,7 @@ The Compose stack contains:
 - `migrations`: a short-lived migration runner
 
 The migration runner applies all version-controlled migrations in order,
-including `0004_participant_registration_lifecycle.sql`. It records checksums
+including `0006_event_lifecycle_attendance.sql`. It records checksums
 in `schema_migrations`, recognizes previously applied migrations, and exits
 nonzero if a migration fails. The backend does not start until the migration
 service completes successfully.
@@ -387,8 +387,9 @@ Login must persist a session after validating the user; a missing table causes
 a server error rather than an invalid-credentials response. New databases
 created from `database/schema.sql` include `sessions`. The connection prompts
 for the role's password when needed. Apply any other missing migrations
-(`0003_event_creation_idempotency.sql` and
-`0004_participant_registration_lifecycle.sql`) before using those features.
+(`0003_event_creation_idempotency.sql`,
+`0004_participant_registration_lifecycle.sql`,
+`0006_event_lifecycle_attendance.sql`) before using those features.
 The integrity script prints a `PASS` notice for each check and rolls back all test records.
 Run `database/tests/queries.sql` as well; it rolls back its fixture. The
 registration concurrency test must use a separate disposable database because
