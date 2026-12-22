@@ -77,6 +77,15 @@ export function createInMemoryEventRepository(
       if (event.organizerId !== organizerId) {
         return { status: 'forbidden' };
       }
+      if (
+        changes.date !== undefined &&
+        changes.date !== event.date &&
+        event.lifecycleStatus !== undefined &&
+        event.lifecycleStatus !== 'DRAFT' &&
+        event.lifecycleStatus !== 'REGISTRATION_OPEN'
+      ) {
+        return { status: 'lifecycle-conflict' };
+      }
       if (changes.capacity !== undefined && changes.capacity < event.registered) {
         return { status: 'capacity-conflict' };
       }

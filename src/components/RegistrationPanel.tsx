@@ -38,6 +38,8 @@ export default function RegistrationPanel({
   const availabilityUncertain =
     isRefreshing ||
     (isAuthenticated && registration.status !== 'success');
+  const registrationOpen = event.lifecycleStatus === undefined ||
+    event.lifecycleStatus === 'REGISTRATION_OPEN';
 
   async function submitRegistration(
     operation: 'register' | 'cancel' | 'join-waitlist' | 'leave-waitlist',
@@ -95,6 +97,11 @@ export default function RegistrationPanel({
           ? isRefreshing ? 'Updating availability…' : 'Checking availability…'
           : availableSpots}
       </p>
+      {!registrationOpen && (
+        <p role="status">
+          Registration is not open. Event status: {event.lifecycleStatus?.replaceAll('_', ' ')}.
+        </p>
+      )}
 
       {authState.status === 'initializing' && (
         <p role="status">Checking your sign-in status…</p>
@@ -172,7 +179,7 @@ export default function RegistrationPanel({
         )}
       {isAuthenticated && registration.status === 'success' &&
         snapshot?.registrationStatus !== 'CONFIRMED' &&
-        snapshot?.registrationStatus !== 'WAITLISTED' && availableSpots > 0 && (
+        snapshot?.registrationStatus !== 'WAITLISTED' && registrationOpen && availableSpots > 0 && (
           <button
             type="button"
             disabled={pending || availabilityUncertain || availableSpots === 0}
@@ -183,7 +190,7 @@ export default function RegistrationPanel({
         )}
       {isAuthenticated && registration.status === 'success' &&
         snapshot?.registrationStatus !== 'CONFIRMED' &&
-        snapshot?.registrationStatus !== 'WAITLISTED' && availableSpots === 0 && (
+        snapshot?.registrationStatus !== 'WAITLISTED' && registrationOpen && availableSpots === 0 && (
           <button
             type="button"
             disabled={pending || availabilityUncertain}

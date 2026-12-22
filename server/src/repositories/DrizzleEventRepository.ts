@@ -3,7 +3,7 @@ import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type { Pool } from 'pg';
 import * as schema from '../database/drizzleSchema.js';
 import { eventRegistrations, events } from '../database/drizzleSchema.js';
-import { isEventFormat } from '../types/event.js';
+import { isEventFormat, isEventLifecycleStatus } from '../types/event.js';
 import type { Event, EventChanges, EventFormat, NewEvent } from '../types/event.js';
 import type {
   CreateEventResult,
@@ -136,6 +136,7 @@ export class DrizzleEventRepository implements EventRepository {
           date: input.date,
           capacity: input.capacity,
           format: input.format,
+          lifecycleStatus: 'DRAFT',
         })
         .returning();
       const row = rows[0];
@@ -171,6 +172,14 @@ export class DrizzleEventRepository implements EventRepository {
         const current = lockedRows[0];
         if (current === undefined) return { status: 'not-found' };
         if (current.organizerId !== organizerId) return { status: 'forbidden' };
+        if (
+          changes.date !== undefined &&
+          changes.date !== current.date &&
+          current.lifecycleStatus !== 'DRAFT' &&
+          current.lifecycleStatus !== 'REGISTRATION_OPEN'
+        ) {
+          return { status: 'lifecycle-conflict' };
+        }
         if (changes.capacity !== undefined && changes.capacity < current.registered) {
           return { status: 'capacity-conflict' };
         }
@@ -309,6 +318,9 @@ function toEvent(row: typeof events.$inferSelect): Event {
   if (!isEventFormat(row.format)) {
     throw new RangeError('Database event format is not supported.');
   }
+  if (!isEventLifecycleStatus(row.lifecycleStatus)) {
+    throw new RangeError('Database event lifecycle status is not supported.');
+  }
   return {
     id,
     name: row.name,
@@ -319,6 +331,7 @@ function toEvent(row: typeof events.$inferSelect): Event {
     registered: row.registered,
     format: row.format,
     organizerId: row.organizerId,
+    lifecycleStatus: row.lifecycleStatus,
   };
 }
 

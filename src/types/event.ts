@@ -1,4 +1,13 @@
 export type EventFormat = 'League' | 'Tournament' | 'Casual';
+export type EventLifecycleStatus =
+  | 'DRAFT'
+  | 'REGISTRATION_OPEN'
+  | 'REGISTRATION_CLOSED'
+  | 'CHECK_IN_OPEN'
+  | 'CHECK_IN_CLOSED'
+  | 'IN_PROGRESS'
+  | 'COMPLETED'
+  | 'CANCELLED';
 
 export interface Event {
   id: number;
@@ -11,6 +20,7 @@ export interface Event {
   waitlistCount?: number;
   format: EventFormat;
   organizerId?: string;
+  lifecycleStatus?: EventLifecycleStatus;
 }
 
 export interface ApiEvent extends Event {

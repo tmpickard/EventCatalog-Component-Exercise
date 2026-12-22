@@ -1,11 +1,13 @@
 import express, { type ErrorRequestHandler } from 'express';
 import { createEventRoutes } from './routes/eventRoutes.js';
 import { createRegistrationRoutes } from './routes/registrationRoutes.js';
+import { createAttendanceRoutes } from './routes/attendanceRoutes.js';
 import { createOrganizerRoutes } from './routes/organizerRoutes.js';
 import { createAuthRoutes } from './routes/authRoutes.js';
 import { createEventService } from './services/eventService.js';
 import type { EventService } from './services/eventService.js';
 import { createRegistrationService } from './services/registrationService.js';
+import { createAttendanceService } from './services/attendanceService.js';
 import {
   createSessionService,
   SESSION_LIFETIME_MS,
@@ -22,6 +24,7 @@ import { log } from './observability/logger.js';
 import { applicationMetrics } from './observability/metrics.js';
 import { createRequestLoggingMiddleware } from './middleware/requestLoggingMiddleware.js';
 import type { RegistrationRepository } from './repositories/RegistrationRepository.js';
+import type { PostgresAttendanceRepository } from './repositories/PostgresAttendanceRepository.js';
 
 export interface AppOptions {
   userService?: UserService;
@@ -32,6 +35,7 @@ export interface AppOptions {
   slowRequestThresholdMs?: number;
   readinessCheck?: () => Promise<void>;
   registrationRepository?: RegistrationRepository;
+  attendanceRepository?: PostgresAttendanceRepository;
 }
 
 export function createApp(
@@ -97,6 +101,13 @@ export function createApp(
   const registrationService = options.registrationRepository === undefined
     ? undefined
     : createRegistrationService(options.registrationRepository);
+  const attendanceService = options.attendanceRepository === undefined
+    ? undefined
+    : createAttendanceService(options.attendanceRepository);
+  app.use(
+    '/api',
+    createAttendanceRoutes(attendanceService, sessionService, trustedOrigins),
+  );
   app.use(
     '/api',
     createRegistrationRoutes(registrationService, sessionService, trustedOrigins),

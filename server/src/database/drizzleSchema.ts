@@ -72,6 +72,9 @@ export const events = pgTable(
     capacity: integer('capacity').notNull(),
     registered: integer('registered').notNull().default(0),
     format: varchar('format', { length: 20 }).notNull(),
+    lifecycleStatus: varchar('lifecycle_status', { length: 24 })
+      .notNull()
+      .default('REGISTRATION_OPEN'),
     createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' })
       .notNull()
       .defaultNow(),

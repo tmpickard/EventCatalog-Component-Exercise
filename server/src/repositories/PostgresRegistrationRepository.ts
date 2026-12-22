@@ -29,6 +29,7 @@ interface EventRow extends QueryResultRow {
   capacity: number;
   registered: number;
   event_date: string;
+  lifecycle_status: string;
 }
 
 interface RegistrationRow extends QueryResultRow {
@@ -36,6 +37,7 @@ interface RegistrationRow extends QueryResultRow {
   status: RegistrationStatus;
   registered_at: Date | string;
   cancelled_at: Date | string | null;
+  attendance_status?: string | null;
 }
 
 interface SnapshotRow extends QueryResultRow {
@@ -145,7 +147,7 @@ export class PostgresRegistrationRepository implements RegistrationRepository {
       client = await this.pool.connect();
       await client.query('BEGIN');
       const event = await client.query<EventRow>(
-        `SELECT id::text, capacity, registered, event_date::text
+        `SELECT id::text, capacity, registered, event_date::text, lifecycle_status
          FROM events WHERE id = $1 FOR UPDATE`,
         [eventId],
       );
@@ -172,6 +174,11 @@ export class PostgresRegistrationRepository implements RegistrationRepository {
         const value = await this.loadSnapshot(client, eventId, userId);
         await client.query('COMMIT');
         return { status: 'already-confirmed', value };
+      }
+
+      if (eventRow.lifecycle_status !== 'REGISTRATION_OPEN') {
+        await client.query('COMMIT');
+        return { status: 'closed' };
       }
 
       const closed = await client.query<{ closed: boolean }>(
@@ -208,7 +215,7 @@ export class PostgresRegistrationRepository implements RegistrationRepository {
       }
 
       const updatedEvent = await client.query<EventRow>(
-        `SELECT id::text, capacity, registered, event_date::text
+        `SELECT id::text, capacity, registered, event_date::text, lifecycle_status
          FROM events WHERE id = $1`,
         [eventId],
       );
@@ -243,7 +250,7 @@ export class PostgresRegistrationRepository implements RegistrationRepository {
       client = await this.pool.connect();
       await client.query('BEGIN');
       const event = await client.query<EventRow>(
-        `SELECT id::text, capacity, registered, event_date::text
+        `SELECT id::text, capacity, registered, event_date::text, lifecycle_status
          FROM events WHERE id = $1 FOR UPDATE`,
         [eventId],
       );
@@ -253,14 +260,20 @@ export class PostgresRegistrationRepository implements RegistrationRepository {
       }
 
       const active = await client.query<RegistrationRow>(
-        `SELECT id::text, status, registered_at, cancelled_at
-         FROM event_registrations
-         WHERE event_id = $1 AND user_id = $2 AND status = 'CONFIRMED'
-         ORDER BY id DESC
-         LIMIT 1`,
+        `SELECT r.id::text, r.status, r.registered_at, r.cancelled_at,
+                a.attendance_status
+         FROM event_registrations r
+         LEFT JOIN registration_attendance a ON a.registration_id = r.id
+         WHERE r.event_id = $1 AND r.user_id = $2 AND r.status = 'CONFIRMED'
+         ORDER BY r.id DESC LIMIT 1`,
         [eventId, userId],
       );
       const registration = active.rows[0];
+      if (registration?.attendance_status === 'CHECKED_IN') {
+        const value = await this.loadSnapshot(client, eventId, userId);
+        await client.query('COMMIT');
+        return { status: 'attendance-verified', value };
+      }
       if (registration === undefined) {
         const value = await this.loadSnapshot(client, eventId, userId);
         await client.query('COMMIT');
@@ -328,7 +341,7 @@ export class PostgresRegistrationRepository implements RegistrationRepository {
       client = await this.pool.connect();
       await client.query('BEGIN');
       const event = await client.query<EventRow>(
-        `SELECT id::text, capacity, registered, event_date::text
+        `SELECT id::text, capacity, registered, event_date::text, lifecycle_status
          FROM events WHERE id = $1 FOR UPDATE`,
         [eventId],
       );
@@ -359,6 +372,11 @@ export class PostgresRegistrationRepository implements RegistrationRepository {
         log('info', { operation: 'waitlist.join', result: 'already-waitlisted', eventId },
           'Existing waitlist membership returned');
         return { status: 'already-waitlisted', value };
+      }
+
+      if (eventRow.lifecycle_status !== 'REGISTRATION_OPEN') {
+        await client.query('COMMIT');
+        return { status: 'closed' };
       }
 
       const closed = await client.query<{ closed: boolean }>(

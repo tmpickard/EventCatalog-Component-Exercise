@@ -142,6 +142,15 @@ export function createRegistrationRoutes(
         sendNotFound(response);
         return;
       }
+      if (result.status === 'attendance-verified') {
+        response.status(409).json({
+          error: {
+            code: 'ATTENDANCE_ALREADY_VERIFIED',
+            message: 'A participant who has checked in must retain their confirmed position.',
+          },
+        });
+        return;
+      }
       if (result.status === 'unavailable' || result.status === 'failure') {
         sendFailure(response, result.status);
         return;

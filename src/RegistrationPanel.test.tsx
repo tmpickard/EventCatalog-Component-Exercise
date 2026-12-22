@@ -252,6 +252,17 @@ describe('participant registration controls', () => {
           },
         ],
       })),
+      http.get('*/api/me/events/:eventId/attendance', ({ params }) => HttpResponse.json({
+        data: {
+          eventId: Number(params.eventId),
+          registrationId: 21,
+          registrationStatus: 'CONFIRMED',
+          attendanceStatus: 'NOT_CHECKED_IN',
+          attendancePeriod: 'INITIAL',
+          checkInDeadline: '2099-12-19T10:00:00.000Z',
+          checkedInAt: null,
+        },
+      })),
     );
 
     render(

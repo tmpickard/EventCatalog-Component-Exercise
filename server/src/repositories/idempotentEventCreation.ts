@@ -1,6 +1,11 @@
 import { createHash } from 'node:crypto';
 import type { Pool, PoolClient, QueryResultRow } from 'pg';
-import { isEventFormat, type Event, type NewEvent } from '../types/event.js';
+import {
+  isEventFormat,
+  isEventLifecycleStatus,
+  type Event,
+  type NewEvent,
+} from '../types/event.js';
 import type { CreateEventResult } from './EventRepository.js';
 import { log } from '../observability/logger.js';
 
@@ -14,6 +19,7 @@ interface DatabaseEventRow extends QueryResultRow {
   capacity: number;
   registered: number;
   format: string;
+  lifecycle_status: string;
 }
 
 interface IdempotencyRow extends QueryResultRow {
@@ -58,6 +64,9 @@ function toEvent(row: DatabaseEventRow): Event {
     capacity: row.capacity,
     registered: row.registered,
     format: row.format,
+    ...(isEventLifecycleStatus(row.lifecycle_status)
+      ? { lifecycleStatus: row.lifecycle_status }
+      : {}),
   };
 }
 
@@ -82,7 +91,9 @@ function toStoredEvent(value: unknown): Event {
     !Number.isSafeInteger(event.registered) ||
     event.registered < 0 ||
     event.registered > event.capacity ||
-    !isEventFormat(event.format)
+    !isEventFormat(event.format) ||
+    (event.lifecycleStatus !== undefined &&
+      !isEventLifecycleStatus(event.lifecycleStatus))
   ) {
     throw new Error('Invalid idempotency response stored in persistence.');
   }
@@ -96,6 +107,9 @@ function toStoredEvent(value: unknown): Event {
     capacity: event.capacity,
     registered: event.registered,
     format: event.format,
+    ...(isEventLifecycleStatus(event.lifecycleStatus)
+      ? { lifecycleStatus: event.lifecycleStatus }
+      : {}),
   };
 }
 
@@ -149,10 +163,10 @@ export async function createIdempotentEvent(
 
     const inserted = await client.query<DatabaseEventRow>(
       `INSERT INTO events
-         (organizer_id, name, city, state, event_date, capacity, format)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
+         (organizer_id, name, city, state, event_date, capacity, format, lifecycle_status)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, 'DRAFT')
        RETURNING id::text, organizer_id::text, name, city, state,
-         event_date::text AS date, capacity, registered, format`,
+         event_date::text AS date, capacity, registered, format, lifecycle_status`,
       [organizerId, input.name, input.city, input.state, input.date, input.capacity, input.format],
     );
     const row = inserted.rows[0];

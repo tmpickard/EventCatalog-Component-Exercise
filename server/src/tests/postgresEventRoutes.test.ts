@@ -58,8 +58,13 @@ describe.skipIf(databaseUrl === undefined)('PostgreSQL event API integration', (
       fileURLToPath(new URL('../../../database/migrations/0002_persistent_sessions.sql', import.meta.url)),
       'utf8',
     );
+    const attendanceMigration = await readFile(
+      fileURLToPath(new URL('../../../database/migrations/0006_event_lifecycle_attendance.sql', import.meta.url)),
+      'utf8',
+    );
     await databasePool.query(schema);
     await databasePool.query(sessionsMigration);
+    await databasePool.query(attendanceMigration);
   });
 
   beforeEach(async () => {

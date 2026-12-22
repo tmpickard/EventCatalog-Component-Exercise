@@ -17,6 +17,7 @@ export type UpdateEventResult =
   | { status: 'not-found' }
   | { status: 'forbidden' }
   | { status: 'capacity-conflict' }
+  | { status: 'lifecycle-conflict' }
   | { status: RepositoryFailure };
 
 export type DeleteEventResult =

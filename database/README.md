@@ -13,8 +13,11 @@ idempotency records and
 `database/migrations/0004_participant_registration_lifecycle.sql` to add
 registration history to an existing database, and
 `database/migrations/0005_persistent_waitlist.sql` to add persistent FIFO
-waitlisting and automatic promotion. New databases include all structures in
-`schema.sql`.
+waitlisting and automatic promotion. Fresh databases use the ordered,
+version-controlled migrations; `schema.sql` is the canonical schema snapshot
+used by SQL exercises and database tests.
+`database/migrations/0006_event_lifecycle_attendance.sql` adds the formal
+event lifecycle, time-bounded attendance, and append-only audit history.
 
 ## Relationships
 
@@ -329,7 +332,8 @@ configure `DATABASE_URL`; apply migrations with `npm run migrate` from
 standalone SQL checks, use the matching latest `schema.sql`, then
 `transactions/register_for_event.sql` and `seed.sql`; run `tests/integrity.sql`
 and `tests/queries.sql` as documented here. Migration
-`0004_participant_registration_lifecycle.sql` upgrades existing databases.
+`0004_participant_registration_lifecycle.sql` upgrades existing databases;
+`0006_event_lifecycle_attendance.sql` adds lifecycle and attendance support.
 
 ## Index performance benchmark
 
